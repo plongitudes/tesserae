@@ -1,0 +1,7 @@
+Bulk forms of unlink, fitting the grammar tess unlink A TYPE B already has, with --all as the guard that says more than one link is meant:
+
+  tess unlink A --all          every link touching A, of every type
+  tess unlink A B --all        every link between A and B, of every type
+  tess unlink A blocks --all   every blocks link A has, in either direction
+
+Each form prints the links it removed; --json returns them in the shape unlink has today. Not fully formed yet (2026-11-28): settle the exact grammar and what happens when nothing matches before building.
