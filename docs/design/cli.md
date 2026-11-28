@@ -44,7 +44,10 @@ tess status ID... STATUS [-r REASON]   ready | in-progress | pending-review | he
                                        (ADR-0018). held/omit need -r. done refuses if blocked unless
                                        --force; done/omit refuse with open children. Prints issues
                                        newly unblocked. Changes nothing but status.
-tess retire ID... [-r REASON]          hide permanently (ADR-0010); prints issues newly unblocked
+tess retire ID... [-r REASON]          hide permanently (ADR-0010); prints issues newly unblocked.
+    --cascade                          Refused with has_live_children while the issue has children that
+                                       aren't retired; --cascade retires every live descendant with it,
+                                       all the way down, in one transaction (ADR-0016, amended 2026-11-28)
 tess restore ID                        un-retire (exact ID only)
 
 tess link A blocks B                   B is blocked until A is done or omitted

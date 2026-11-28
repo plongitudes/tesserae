@@ -47,11 +47,30 @@ func newFixture(t *testing.T) *fixture {
 
 func (f *fixture) retire(ids ...string) tracker.Change {
 	f.t.Helper()
-	c, err := f.tr.Retire(f.ctx, ids, "")
+	c, err := f.tr.Retire(f.ctx, ids, "", false)
 	if err != nil {
 		f.t.Fatalf("Retire(%v): %v", ids, err)
 	}
 	return c
+}
+
+// cascade retires the issues and every live descendant of theirs.
+func (f *fixture) cascade(ids ...string) tracker.Change {
+	f.t.Helper()
+	c, err := f.tr.Retire(f.ctx, ids, "", true)
+	if err != nil {
+		f.t.Fatalf("Retire(%v, cascade): %v", ids, err)
+	}
+	return c
+}
+
+// orphan puts child under a retired parent: the state a sync can produce
+// (the other copy retired the parent while this one worked on the child),
+// made here by retiring the branch and restoring only the child.
+func (f *fixture) orphan(parent, child string) {
+	f.t.Helper()
+	f.cascade(parent)
+	f.restore(child)
 }
 
 // setStatus sets a status the short way, with a stock reason where one is

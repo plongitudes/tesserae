@@ -107,23 +107,29 @@ and its reason is changed. Several IDs are changed together or not at all.`,
 
 func (a *app) retireCommand() *cobra.Command {
 	var reason string
+	var cascade bool
 	cmd := &cobra.Command{
-		Use:   "retire ID... [-r REASON]",
+		Use:   "retire ID... [-r REASON] [--cascade]",
 		Short: "Hide issues permanently; prints the issues newly unblocked",
 		Long: `Hide issues permanently; prints the issues newly unblocked.
 
 Retiring is for an issue that shouldn't have existed: a mistake, a duplicate,
 a test. A retired issue is left out everywhere and blocks nothing, but it is
 kept, and tess restore brings it back. Work that was dropped is tess status
-ID omit instead.`,
+ID omit instead.
+
+An issue with children that aren't retired is refused, finished ones
+included: --cascade retires every descendant with it, all the way down.
+tess restore brings back only the issue it names.`,
 		Example: `  tess retire api-7kq
   tess retire api-7kq -r "duplicate of api-m2x"
+  tess retire api-7kq --cascade -r "the whole branch was a mistake"
   tess retire api-7kq api-m2x --json`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: action(func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			return withTracker(ctx, func(tr tracker.Tracker) error {
-				change, err := tr.Retire(ctx, args, reason)
+				change, err := tr.Retire(ctx, args, reason, cascade)
 				if err != nil {
 					return err
 				}
@@ -137,6 +143,7 @@ ID omit instead.`,
 		}),
 	}
 	cmd.Flags().StringVarP(&reason, "reason", "r", "", "the `REASON` for retiring; kept as a comment on each issue")
+	cmd.Flags().BoolVar(&cascade, "cascade", false, "also retire every descendant that isn't retired yet")
 	return cmd
 }
 

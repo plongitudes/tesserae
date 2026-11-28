@@ -231,7 +231,8 @@ func TestLoadHoldsRetiredIssuesAndTheirLinks(t *testing.T) {
 	if _, err := c.tr.Status(c.ctx, []string{child}, "done", "", false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.tr.Retire(c.ctx, []string{parent}, ""); err != nil {
+	// The child is done, and live: a retire needs cascade, and it goes too.
+	if _, err := c.tr.Retire(c.ctx, []string{parent}, "", true); err != nil {
 		t.Fatal(err)
 	}
 
@@ -394,7 +395,7 @@ func TestLoadedFilesRoundTrip(t *testing.T) {
 	if _, err := c.tr.Comment(c.ctx, a, "a remark"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.tr.Retire(c.ctx, []string{b}, ""); err != nil {
+	if _, err := c.tr.Retire(c.ctx, []string{b}, "", false); err != nil {
 		t.Fatal(err)
 	}
 

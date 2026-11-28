@@ -409,7 +409,7 @@ func TestCommandLineErrorsPrintUsageAndNoHint(t *testing.T) {
 		"unknown command":               {[]string{"frobnicate"}, "tess [COMMAND]", "tess"},
 		"a command under a command":     {[]string{"setup", "cursor"}, "tess setup claude [--check|--remove]", "tess setup"},
 		"a subcommand's arguments":      {[]string{"setup", "claude", "extra"}, "tess setup claude [--check|--remove]", "tess setup claude"},
-		"a retire without an issue":     {[]string{"retire"}, "tess retire ID... [-r REASON]", "tess retire"},
+		"a retire without an issue":     {[]string{"retire"}, "tess retire ID... [-r REASON] [--cascade]", "tess retire"},
 		"an init with an argument":      {[]string{"init", "extra"}, "tess init [--prefix PREFIX]", "tess init"},
 	} {
 		t.Run(name, func(t *testing.T) {

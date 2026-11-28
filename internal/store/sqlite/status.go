@@ -34,6 +34,14 @@ func OpenChildren(ctx context.Context, tx *sql.Tx, id string) ([]string, error) 
 	return queryStrings(ctx, tx, `SELECT id FROM open_children WHERE parent_id = ? ORDER BY id`, id)
 }
 
+// LiveDescendants returns the issue's descendants that aren't retired,
+// whatever their status, sorted by ID (ADR-0016, retire).
+func LiveDescendants(ctx context.Context, tx *sql.Tx, id string) ([]string, error) {
+	return queryStrings(ctx, tx,
+		`SELECT DISTINCT a.id FROM issue_ancestors a JOIN live_issues i ON i.id = a.id
+		 WHERE a.ancestor_id = ? ORDER BY a.id`, id)
+}
+
 // BlockedIssues returns the ID of every blocked issue. Take it before a
 // change and give it to NewlyUnblocked after, in the same transaction.
 func BlockedIssues(ctx context.Context, tx *sql.Tx) ([]string, error) {

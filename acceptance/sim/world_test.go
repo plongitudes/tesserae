@@ -261,7 +261,7 @@ func (w *world) comment(c *copy, id, text string) {
 
 func (w *world) retire(c *copy, id string) {
 	w.t.Helper()
-	_, err := c.tr.Retire(w.ctx, []string{id}, "")
+	_, err := c.tr.Retire(w.ctx, []string{id}, "", false)
 	if err != nil {
 		if code, ok := refused(err); ok {
 			w.logf("%s: retire %s -> %s", c.name, id, code)

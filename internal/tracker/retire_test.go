@@ -1,7 +1,10 @@
 package tracker_test
 
 import (
+	"errors"
 	"regexp"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -55,7 +58,7 @@ func TestRetireSetsRetiredAtAndLogsIt(t *testing.T) {
 func TestRetireKeepsItsReasonAsAComment(t *testing.T) {
 	f := newFixture(t)
 	a := f.titled("Mistake")
-	if _, err := f.tr.Retire(f.ctx, []string{a}, "created by accident"); err != nil {
+	if _, err := f.tr.Retire(f.ctx, []string{a}, "created by accident", false); err != nil {
 		t.Fatal(err)
 	}
 	got := f.get(a)
@@ -73,16 +76,16 @@ func TestRetireReportsNewlyUnblockedIssues(t *testing.T) {
 	dep := f.create(tracker.NewIssue{Title: "Dependent", BlockedBy: []string{blocker}}).ID
 	other := f.titled("Other blocker")
 	still := f.create(tracker.NewIssue{Title: "Still blocked", BlockedBy: []string{blocker, other}}).ID
-	// A held parent blocks its child; retiring the parent frees the child.
+	// A held parent blocks its child; retiring the branch takes the child
+	// with it, and an issue retired itself is not "unblocked".
 	parent := f.titled("Held parent")
 	child := f.create(tracker.NewIssue{Title: "Child", Parent: parent}).ID
 	f.setStatus(parent, "held")
-	// A blocked issue that is retired itself is not "unblocked".
 	f.link(blocker, "blocks", parent)
 
-	c := f.retire(blocker, parent)
-	wantStrings(t, "updated", issueIDs(c.Updated), blocker, parent)
-	wantStrings(t, "newly_unblocked", issueIDs(c.NewlyUnblocked), dep, child)
+	c := f.cascade(blocker, parent)
+	wantStrings(t, "updated", issueIDs(c.Updated), blocker, parent, child)
+	wantStrings(t, "newly_unblocked", issueIDs(c.NewlyUnblocked), dep)
 	for _, u := range c.NewlyUnblocked {
 		if u.Blocked || u.Status != "ready" {
 			t.Errorf("%s reads as status %s, blocked %v after its blocker was retired", u.ID, u.Status, u.Blocked)
@@ -91,9 +94,88 @@ func TestRetireReportsNewlyUnblockedIssues(t *testing.T) {
 	if got := f.get(still); !got.Blocked {
 		t.Errorf("%s has a live blocker left and should still be blocked", still)
 	}
-	if got := f.get(child); got.Parent != nil || len(got.Ancestors) != 0 {
-		t.Errorf("child of a retired parent: parent %v, ancestors %v; want none", got.Parent, got.Ancestors)
+}
+
+func TestRetireRefusesAnIssueWithLiveChildrenNamingThem(t *testing.T) {
+	f := newFixture(t)
+	p := f.titled("Parent")
+	c := f.create(tracker.NewIssue{Title: "Child", Parent: p}).ID
+	g := f.create(tracker.NewIssue{Title: "Grandchild", Parent: c}).ID
+	done := f.create(tracker.NewIssue{Title: "Done child", Parent: p}).ID
+	f.setStatus(done, "done")
+
+	_, err := f.tr.Retire(f.ctx, []string{p}, "", false)
+	wantCode(t, err, tracker.CodeHasLiveChildren)
+	var e *tracker.Error
+	errors.As(err, &e)
+	// Every live descendant, finished ones included, and the way forward.
+	wantMessage(t, e, c, g, done)
+	if !strings.Contains(e.Hint, "--cascade") {
+		t.Errorf("hint %q does not name --cascade", e.Hint)
 	}
+	if f.get(p).RetiredAt != nil {
+		t.Error("the refused retire retired the parent")
+	}
+}
+
+func TestRetireCascadeTakesEveryDescendantAllTheWayDown(t *testing.T) {
+	f := newFixture(t)
+	p := f.titled("Parent")
+	c := f.create(tracker.NewIssue{Title: "Child", Parent: p}).ID
+	g := f.create(tracker.NewIssue{Title: "Grandchild", Parent: c}).ID
+	gg := f.create(tracker.NewIssue{Title: "Great-grandchild", Parent: g}).ID
+	done := f.create(tracker.NewIssue{Title: "Done child", Parent: p}).ID
+	f.setStatus(done, "done")
+
+	ch, err := f.tr.Retire(f.ctx, []string{p}, "the whole branch", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The named issue first, then its descendants by ID.
+	ids := issueIDs(ch.Updated)
+	if len(ids) != 5 || ids[0] != p || !slices.IsSorted(ids[1:]) {
+		t.Errorf("updated %v; want %s first, then 4 descendants by ID", ids, p)
+	}
+	want := []string{c, g, gg, done}
+	slices.Sort(want)
+	wantStrings(t, "updated", ids, append([]string{p}, want...)...)
+	for _, id := range []string{p, c, g, gg, done} {
+		got, err := f.tr.Get(f.ctx, id)
+		if err != nil || got.RetiredAt == nil {
+			t.Errorf("%s: retired_at %v, %v", id, got.RetiredAt, err)
+		}
+		if len(got.Comments) != 1 || got.Comments[0].Text != "Retired: the whole branch" {
+			t.Errorf("%s has comments %v; want the reason on each", id, got.Comments)
+		}
+	}
+	// Restore brings back only the issue named.
+	f.restore(p)
+	if f.get(p).RetiredAt != nil {
+		t.Error("the parent is still retired")
+	}
+	if got, _ := f.tr.Get(f.ctx, c); got.RetiredAt == nil {
+		t.Error("restoring the parent restored the child")
+	}
+}
+
+func TestRetireDoesNotCountRetiredChildrenOrOnesNamedWithIt(t *testing.T) {
+	f := newFixture(t)
+	p := f.titled("Parent")
+	c := f.create(tracker.NewIssue{Title: "Child", Parent: p}).ID
+	f.retire(c)
+	// A retired child is not live: the parent goes without cascade.
+	ch := f.retire(p)
+	wantStrings(t, "updated", issueIDs(ch.Updated), p)
+
+	q := f.titled("Other parent")
+	d := f.create(tracker.NewIssue{Title: "Child named too", Parent: q}).ID
+	// The child is named in the same command: still refused without
+	// cascade, since it is live when the parent is looked at...
+	_, err := f.tr.Retire(f.ctx, []string{q, d}, "", false)
+	wantCode(t, err, tracker.CodeHasLiveChildren)
+	// ...and retired once, not twice, with cascade.
+	ch = f.cascade(q, d)
+	wantStrings(t, "updated", issueIDs(ch.Updated), q, d)
 }
 
 func TestRetireIsAllOrNothingAndRefusesARetiredIssue(t *testing.T) {
@@ -101,14 +183,14 @@ func TestRetireIsAllOrNothingAndRefusesARetiredIssue(t *testing.T) {
 	a, b := f.titled("A"), f.titled("B")
 	f.retire(b)
 
-	_, err := f.tr.Retire(f.ctx, []string{a, b}, "")
+	_, err := f.tr.Retire(f.ctx, []string{a, b}, "", false)
 	wantCode(t, err, tracker.CodeRetired)
 	if f.get(a).RetiredAt != nil {
 		t.Errorf("A was retired by a command that failed")
 	}
-	_, err = f.tr.Retire(f.ctx, []string{a, "nope"}, "")
+	_, err = f.tr.Retire(f.ctx, []string{a, "nope"}, "", false)
 	wantCode(t, err, tracker.CodeNotFound)
-	_, err = f.tr.Retire(f.ctx, nil, "")
+	_, err = f.tr.Retire(f.ctx, nil, "", false)
 	wantCode(t, err, tracker.CodeInvalidArgument)
 
 	// Naming an issue twice retires it once.

@@ -73,7 +73,7 @@ Used by `create`, `update`, `show`, `list`, and `ready`:
 |---|---|
 | `create`, `update`, `show` | one issue object |
 | `list`, `ready` | array of issue objects, in display order |
-| `status`, `retire` | `{"updated": [issues], "newly_unblocked": [issues]}` |
+| `status`, `retire` | `{"updated": [issues], "newly_unblocked": [issues]}`. `retire --cascade` lists the issue and every live descendant it retired in `updated`, the named issue first, then its descendants by ID |
 | `restore` | one issue object |
 | `link`, `unlink` | an array of `{"from": id, "type": t, "to": id}`, one per pair, normalised to the canonical direction (`blocks`: blocker → blocked; `parent`: parent → child; `discovered-from`: discovered → origin). `tess link A B blocks C D` makes every left × right pair (A→C, A→D, B→C, B→D), in that order, in one transaction: any refusal means no link is made. Adding a link that already exists, in either wording, is a no-op success returning the existing link. Plain output is one `linked A blocks C` line per pair |
 | `comment` | the comment object |
@@ -100,6 +100,7 @@ stderr is `{"error": {"code": "...", "message": "...", "hint": "..."}}`, exit 1.
 | `reason_required` | `held`/`omit` without `-r` |
 | `blocked` | `done` while blocked, without `--force` |
 | `has_open_children` | `done`/`omit` while children are open |
+| `has_live_children` | `retire` while the issue has children that aren't retired, without `--cascade`; `message` lists them |
 | `cycle` | a `blocks` or `parent` link would close a loop, including a self-link; also a `blocks` link between an issue and its own ancestor or descendant, in either direction ([ADR-0016](../docs/adr/0016-hierarchy-rules.md)) |
 | `has_parent` | a second `parent` link |
 | `retired` | mutating a retired issue (other than `restore`) |

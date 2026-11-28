@@ -42,6 +42,7 @@ const (
 	CodeReasonRequired    = "reason_required"
 	CodeInvalidTransition = "invalid_transition"
 	CodeHasOpenChildren   = "has_open_children"
+	CodeHasLiveChildren   = "has_live_children"
 	CodeBlocked           = "blocked"
 
 	CodeCycle     = "cycle"
@@ -153,7 +154,10 @@ type Tracker interface {
 	// Retire hides each issue named, all of them or none, and reports the
 	// issues that are no longer blocked because of it. A reason, if given,
 	// is kept as a comment on each.
-	Retire(ctx context.Context, partialIDs []string, reason string) (Change, error)
+	// Retire hides issues (ADR-0010). One with live children is refused
+	// with has_live_children unless cascade, which retires every live
+	// descendant with it (ADR-0016).
+	Retire(ctx context.Context, partialIDs []string, reason string, cascade bool) (Change, error)
 	// Restore brings a retired issue back. It takes the exact ID only.
 	Restore(ctx context.Context, id string) (Issue, error)
 	// Comment adds an immutable comment by the actor.

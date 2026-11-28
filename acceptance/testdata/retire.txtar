@@ -43,3 +43,44 @@ json stdout .retired_at null
 exec tess show $B --json
 json stdout .status waiting
 json stdout .links.blocked_by '["'$A'"]'
+
+# An issue with live children is refused, done children included
+# (ADR-0016); --cascade retires every descendant, all the way down.
+capture P -- tess create 'Parent by mistake' --json
+capture C -- tess create 'Child' --parent $P --json
+capture G -- tess create 'Grandchild' --parent $C --json
+capture D -- tess create 'Done child' --parent $P --json
+exec tess status $D done
+! exec tess retire $P --json
+json stderr .error.code has_live_children
+stderr $C
+stderr $G
+stderr $D
+stderr 'cascade'
+exec tess show $P --json
+json stdout .retired_at null
+exec tess retire $P --cascade -r 'the whole branch was a mistake' --json
+json stdout .updated[0].id $P
+json stdout .updated|length 4
+json stdout .updated[*].id has $C
+json stdout .updated[*].id has $G
+json stdout .updated[*].id has $D
+exec tess list --retired --json
+json stdout .[*].id has $G
+exec tess show $G --json
+json stdout .comments[0].text 'Retired: the whole branch was a mistake'
+
+# A retired child doesn't count; restore brings back only the issue named.
+exec tess restore $P --json
+json stdout .retired_at null
+exec tess show $C --json
+! json stdout .retired_at null
+exec tess retire $P --json
+json stdout .updated|length 1
+exec tess restore $P
+exec tess restore $C
+exec tess show $C --json
+json stdout .parent $P
+exec tess retire $P --cascade
+stdout 'retired '$P
+stdout 'retired '$C

@@ -48,6 +48,10 @@ _Avoid_: cancelled, won't fix
 An issue that shouldn't have existed (a mistake, duplicate, or test), hidden everywhere but still restorable. Not a status: any issue can be retired.
 _Avoid_: deleted, archived, tombstone
 
+**Live**:
+An issue that isn't retired, whatever its status. A done issue is live; a retired one is not.
+_Avoid_: active (that's a blocker), existing
+
 **Label**:
 A freeform tag on an issue, for grouping and filtering. Labels never change status, readiness, or type; the tool gives no label a built-in meaning.
 _Avoid_: tag (in docs), category

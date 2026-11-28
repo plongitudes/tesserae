@@ -22,7 +22,7 @@ func TestStateOfACopyThatNeverSynced(t *testing.T) {
 	c := newSyncCopy(t, "")
 	c.create("2026-01-01T00:00:01Z", tracker.NewIssue{Title: "One"})
 	gone := c.create("2026-01-01T00:00:02Z", tracker.NewIssue{Title: "Mistake"})
-	if _, err := c.tr.Retire(c.ctx, []string{gone}, ""); err != nil {
+	if _, err := c.tr.Retire(c.ctx, []string{gone}, "", false); err != nil {
 		t.Fatal(err)
 	}
 	got := c.state()

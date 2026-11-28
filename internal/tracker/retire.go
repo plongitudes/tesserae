@@ -15,7 +15,7 @@ import (
 // of a comment on it, since retired is not a status and has no reason field.
 func retireComment(reason string) string { return "Retired: " + reason }
 
-func (t *tracker) Retire(ctx context.Context, partialIDs []string, reason string) (Change, error) {
+func (t *tracker) Retire(ctx context.Context, partialIDs []string, reason string, cascade bool) (Change, error) {
 	if len(partialIDs) == 0 {
 		return Change{}, invalid("name at least one issue", "")
 	}
@@ -40,15 +40,32 @@ func (t *tracker) Retire(ctx context.Context, partialIDs []string, reason string
 			if already {
 				return retiredError(id)
 			}
-			if err := sqlite.UpdateIssue(ctx, tx, id, sqlite.Patch{RetiredAt: &now}, now, t.actor); err != nil {
+			// Live children would be left showing no parent while the link
+			// row stays (ADR-0016): refused, or retired along, all the way
+			// down. One retired earlier in this command is not live any more.
+			descendants, err := sqlite.LiveDescendants(ctx, tx, id)
+			if err != nil {
 				return err
 			}
-			if strings.TrimSpace(reason) != "" {
-				if _, err := sqlite.InsertComment(ctx, tx, id, t.actor, retireComment(reason), now); err != nil {
-					return err
+			descendants = slices.DeleteFunc(descendants, func(d string) bool { return slices.Contains(retired, d) })
+			if len(descendants) > 0 && !cascade {
+				return &Error{
+					Code:    CodeHasLiveChildren,
+					Message: fmt.Sprintf("%s has live children: %s", id, strings.Join(descendants, ", ")),
+					Hint:    fmt.Sprintf("tess retire %s --cascade retires them with it", id),
 				}
 			}
-			retired = append(retired, id)
+			for _, each := range append([]string{id}, descendants...) {
+				if err := sqlite.UpdateIssue(ctx, tx, each, sqlite.Patch{RetiredAt: &now}, now, t.actor); err != nil {
+					return err
+				}
+				if strings.TrimSpace(reason) != "" {
+					if _, err := sqlite.InsertComment(ctx, tx, each, t.actor, retireComment(reason), now); err != nil {
+						return err
+					}
+				}
+				retired = append(retired, each)
+			}
 		}
 		unblocked, err := sqlite.NewlyUnblocked(ctx, tx, blockedBefore)
 		if err != nil {

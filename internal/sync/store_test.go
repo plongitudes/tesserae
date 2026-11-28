@@ -441,7 +441,7 @@ func TestStoreReplacesARetiredColliderWithItsEventsAndComments(t *testing.T) {
 	c.comment("2026-01-01T00:00:04Z", x, "a remark on the old record")
 	c.comment("2026-01-01T00:00:05Z", other, "a remark that stays")
 	c.now = at("2026-01-01T00:00:06Z")
-	if _, err := c.tr.Retire(c.ctx, []string{x}, ""); err != nil {
+	if _, err := c.tr.Retire(c.ctx, []string{x}, "", false); err != nil {
 		t.Fatal(err)
 	}
 	ours := c.load()

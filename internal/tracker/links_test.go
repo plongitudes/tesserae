@@ -392,7 +392,7 @@ func TestAChildOfARetiredParentStillHasAParentUntilUnlinked(t *testing.T) {
 	f := newFixture(t)
 	p, q, c := f.titled("P"), f.titled("Q"), f.titled("C")
 	f.link(p, "parent-of", c)
-	f.retire(p)
+	f.orphan(p, c)
 	if got := f.get(c).Parent; got != nil {
 		t.Errorf("child parent = %s while its parent is retired; want none", *got)
 	}
@@ -405,7 +405,8 @@ func TestAChildOfARetiredParentStillHasAParentUntilUnlinked(t *testing.T) {
 	wantCode(t, err, tracker.CodeNotFound)
 	wantLink(t, f.unlink(p, "parent-of", c), p, "parent", c)
 	f.link(q, "parent-of", c)
-	f.wantChanges(c, change{"parent", nil, p}, change{"parent", p, nil}, change{"parent", nil, q})
+	f.wantChanges(c, change{"parent", nil, p}, change{"retired_at", nil, "2026-01-01T00:00:00Z"}, change{"retired_at", "2026-01-01T00:00:00Z", nil},
+		change{"parent", p, nil}, change{"parent", nil, q})
 	f.wantChanges(p, change{"retired_at", nil, "2026-01-01T00:00:00Z"})
 }
 
@@ -596,7 +597,7 @@ func TestBlocksAcrossARetiredParentIsRefused(t *testing.T) {
 	top, mid, leaf := f.titled("Top"), f.titled("Mid"), f.titled("Leaf")
 	f.link(top, "parent-of", mid)
 	f.link(mid, "parent-of", leaf)
-	f.retire(mid)
+	f.orphan(mid, leaf)
 	f.cycleRefusal(top, "blocks", leaf)
 	f.cycleRefusal(leaf, "blocks", top)
 }
