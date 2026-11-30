@@ -6,12 +6,12 @@ allowed-tools: Bash(tess *)
 
 # tess
 
-tess is this repository's issue tracker. The issues are in one database that every worktree shares; nothing is added to the working tree. `tess` alone prints a short orientation, and `tess COMMAND --help` has flags and examples. Add `--json` to any command whose output you will read.
+tess is this repository's issue tracker. The issues are in one database that every worktree shares; nothing is added to the working tree. `tess` alone prints a short orientation, and `tess COMMAND --help` has flags and examples. Add `--json` or `-j` to any command whose output you will read.
 
 ## Work loop
 
-1. Find work: `tess ready --json` lists the issues that can be started now, most urgent first.
-2. Read it: `tess show ID --json` has the description, acceptance criteria, links and comments.
+1. Find work: `tess ready -j` lists the issues that can be started now, most urgent first.
+2. Read it: `tess show ID -j` has the description, acceptance criteria, links and comments.
 3. Claim it: `tess status ID in-progress`.
 4. Do the work, and record what you find as you go:
    - new work: `tess create "Title" -t bug -p 1 -d "What and why"`, then `tess link NEW discovered-from ID`
@@ -21,8 +21,8 @@ tess is this repository's issue tracker. The issues are in one database that eve
    - a note as you go: `tess update ID --notes "What I tried" --append` adds a paragraph and keeps what is there
    - a decision or a finding: `tess comment ID "What was decided and why"`
    - stuck on something outside the work: `tess status ID held -r "what it is waiting for"`
-5. Finish: `tess status ID done`, or `tess status ID pending-review` when a person should look first.
-6. Run `tess sync` when you finish a unit of work, so other machines and sessions see it.
+5. Finish: `tess status ID done`, or `tess status ID pending-review` when a human should look first.
+6. Run `tess sync` when you finish a unit of work, so other machines and sessions see it. Skip this if there's no remote for the repository.
 
 ## Statuses
 
