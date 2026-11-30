@@ -42,6 +42,21 @@ func wantLinks(t *testing.T, got []tracker.Link, want ...tracker.Link) {
 	}
 }
 
+// wantLinkSet compares links regardless of order: --all returns them by
+// type and the other end's ID, and IDs are hashes.
+func wantLinkSet(t *testing.T, got []tracker.Link, want ...tracker.Link) {
+	t.Helper()
+	byKey := func(a, b tracker.Link) int {
+		return strings.Compare(a.Type+a.From+a.To, b.Type+b.From+b.To)
+	}
+	got, want = slices.Clone(got), slices.Clone(want)
+	slices.SortFunc(got, byKey)
+	slices.SortFunc(want, byKey)
+	if !slices.Equal(got, want) {
+		t.Errorf("links = %+v; want %+v", got, want)
+	}
+}
+
 func wantLink(t *testing.T, got tracker.Link, from, typ, to string) {
 	t.Helper()
 	if want := (tracker.Link{From: from, Type: typ, To: to}); got != want {
@@ -408,6 +423,102 @@ func TestAChildOfARetiredParentStillHasAParentUntilUnlinked(t *testing.T) {
 	f.wantChanges(c, change{"parent", nil, p}, change{"retired_at", nil, "2026-01-01T00:00:00Z"}, change{"retired_at", "2026-01-01T00:00:00Z", nil},
 		change{"parent", p, nil}, change{"parent", nil, q})
 	f.wantChanges(p, change{"retired_at", nil, "2026-01-01T00:00:00Z"})
+}
+
+func TestUnlinkAllRemovesEveryLinkAnIssueHasAndNothingElse(t *testing.T) {
+	f := newFixture(t)
+	a, b, c, d, e, p := f.titled("A"), f.titled("B"), f.titled("C"), f.titled("D"), f.titled("E"), f.titled("P")
+	f.link(a, "blocks", b)
+	f.link(c, "blocks", a)
+	f.link(a, "related", d)
+	f.link(e, "discovered-from", a)
+	f.link(p, "parent-of", a)
+	f.link(b, "related", c) // not a's: stays
+
+	links, err := f.tr.UnlinkAll(f.ctx, a, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// By type, then the other end: blocks links first, whichever end a is.
+	if len(links) != 5 || links[0].Type != "blocks" || links[1].Type != "blocks" || links[4].Type != "related" {
+		t.Errorf("order is %+v; want the two blocks links first and related last", links)
+	}
+	wantLinkSet(t, links,
+		tracker.Link{From: a, Type: "blocks", To: b},
+		tracker.Link{From: c, Type: "blocks", To: a},
+		tracker.Link{From: e, Type: "discovered-from", To: a},
+		tracker.Link{From: p, Type: "parent", To: a},
+		tracker.Link{From: a, Type: "related", To: d},
+	)
+	if got := f.get(a); got.Parent != nil || got.Blocked {
+		t.Errorf("a still reads parent %v, blocked %v", got.Parent, got.Blocked)
+	}
+	wantLink(t, f.unlink(b, "related", c), b, "related", c) // still there
+	f.wantChanges(b, change{"blocked_by", nil, a}, change{"related", nil, c}, change{"blocked_by", a, nil}, change{"related", c, nil})
+	f.wantChanges(a, change{"blocked_by", nil, c}, change{"related", nil, d}, change{"parent", nil, p},
+		change{"blocked_by", c, nil}, change{"parent", p, nil}, change{"related", d, nil})
+}
+
+func TestUnlinkAllWithAWordingKeepsItsDirection(t *testing.T) {
+	f := newFixture(t)
+	a, b, c, p, r := f.titled("A"), f.titled("B"), f.titled("C"), f.titled("P"), f.titled("R")
+	f.link(a, "blocks", b)
+	f.link(c, "blocks", a)
+	f.link(p, "parent-of", a)
+	f.link(a, "related", b)
+	f.link(r, "related", a)
+
+	links, err := f.tr.UnlinkAll(f.ctx, a, "blocks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantLinks(t, links, tracker.Link{From: a, Type: "blocks", To: b}) // not c blocks a
+	links, err = f.tr.UnlinkAll(f.ctx, a, "blocked-by")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantLinks(t, links, tracker.Link{From: c, Type: "blocks", To: a})
+	links, err = f.tr.UnlinkAll(f.ctx, a, "parent-of")
+	if err != nil || len(links) != 0 {
+		t.Errorf("parent-of --all on a child: %v, %v; want none, a has no children", links, err)
+	}
+	links, err = f.tr.UnlinkAll(f.ctx, a, "child-of")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantLinks(t, links, tracker.Link{From: p, Type: "parent", To: a})
+	// related has no direction: both go, whichever way round they were made.
+	links, err = f.tr.UnlinkAll(f.ctx, a, "related")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantLinkSet(t, links, tracker.Link{From: a, Type: "related", To: b}, tracker.Link{From: r, Type: "related", To: a})
+}
+
+func TestUnlinkAllLeavesLinksToRetiredIssuesAndIsEmptyWithNothingToRemove(t *testing.T) {
+	f := newFixture(t)
+	a, b := f.titled("A"), f.titled("B")
+	f.link(a, "blocks", b)
+	f.retire(b)
+	links, err := f.tr.UnlinkAll(f.ctx, a, "")
+	if err != nil || links == nil || len(links) != 0 {
+		t.Errorf("UnlinkAll = %#v, %v; want an empty, non-nil list", links, err)
+	}
+	f.restore(b)
+	wantLink(t, f.unlink(a, "blocks", b), a, "blocks", b) // it was still there
+}
+
+func TestUnlinkAllRefusals(t *testing.T) {
+	f := newFixture(t)
+	a, b := f.titled("A"), f.titled("B")
+	f.link(a, "blocks", b)
+	_, err := f.tr.UnlinkAll(f.ctx, a, "duplicates")
+	wantCode(t, err, tracker.CodeInvalidArgument)
+	_, err = f.tr.UnlinkAll(f.ctx, "nope", "")
+	wantCode(t, err, tracker.CodeNotFound)
+	f.retire(a)
+	_, err = f.tr.UnlinkAll(f.ctx, a, "")
+	wantCode(t, err, tracker.CodeRetired)
 }
 
 func TestUnlinkRefusesToChangeARetiredIssue(t *testing.T) {

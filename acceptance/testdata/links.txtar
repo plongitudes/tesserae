@@ -102,3 +102,47 @@ exec tess unlink $F $G blocks $H --json
 json stdout .|length 2
 exec tess show $H --json
 json stdout .links.blocked_by []
+
+# --all with a type removes every link of that type in the wording's
+# direction; --all alone removes every link the issue has.
+capture K -- tess create 'K' --json
+capture L -- tess create 'L' --json
+capture M -- tess create 'M' --json
+capture N -- tess create 'N' --json
+exec tess link $K blocks $L $M
+exec tess link $N blocks $K
+exec tess link $K related $L
+exec tess link $M discovered-from $K
+exec tess unlink $K blocks --all --json
+json stdout .|length 2
+json stdout .[*].to has $L
+json stdout .[*].to has $M
+exec tess show $K --json
+json stdout .links.blocks []
+json stdout .links.blocked_by '["'$N'"]'
+json stdout .links.related '["'$L'"]'
+exec tess unlink $K blocks --all --json
+json stdout . []
+exec tess unlink $K --all
+stdout 'unlinked '$N' blocks '$K
+stdout 'unlinked '$K' related '$L
+stdout 'unlinked '$M' discovered-from '$K
+exec tess show $K --json
+json stdout .links.blocked_by []
+json stdout .links.related []
+json stdout .links.discovered []
+
+# A link to a retired issue is left alone, as show leaves it out.
+exec tess link $K blocks $L
+exec tess retire $L
+exec tess unlink $K --all --json
+json stdout . []
+exec tess restore $L
+exec tess show $K --json
+json stdout .links.blocks '["'$L'"]'
+
+# --all takes an issue, or an issue and a type.
+! exec tess unlink $K $L --all --json
+json stderr .error.code invalid_argument
+! exec tess unlink --all --json
+json stderr .error.code invalid_argument

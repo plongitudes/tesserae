@@ -55,6 +55,27 @@ func LinkOwner(l Link) string {
 	return id
 }
 
+// LinksOf returns every link the issue is an end of, as stored, in a fixed
+// order: by type, then the other end.
+func LinksOf(ctx context.Context, tx *sql.Tx, id string) ([]Link, error) {
+	rows, err := tx.QueryContext(ctx,
+		`SELECT from_id, type, to_id FROM links WHERE from_id = ?1 OR to_id = ?1
+		 ORDER BY type, CASE WHEN from_id = ?1 THEN to_id ELSE from_id END`, id)
+	if err != nil {
+		return nil, fmt.Errorf("read links of %s: %w", id, err)
+	}
+	defer rows.Close()
+	var links []Link
+	for rows.Next() {
+		var l Link
+		if err := rows.Scan(&l.From, &l.Type, &l.To); err != nil {
+			return nil, fmt.Errorf("read links of %s: %w", id, err)
+		}
+		links = append(links, l)
+	}
+	return links, rows.Err()
+}
+
 // FindLink returns the link as it is stored; ok is false when there is none.
 // A related link is found whichever way round it is asked for.
 func FindLink(ctx context.Context, tx *sql.Tx, l Link) (stored Link, ok bool, err error) {

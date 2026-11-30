@@ -192,6 +192,66 @@ func (t *tracker) Unlink(ctx context.Context, left []string, wording string, rig
 	})
 }
 
+func (t *tracker) UnlinkAll(ctx context.Context, partialID, wording string) ([]Link, error) {
+	if wording != "" {
+		if _, err := canonical("", wording, ""); err != nil {
+			return nil, err
+		}
+	}
+	links := []Link{}
+	err := t.store.Write(ctx, func(tx *sql.Tx) error {
+		// The issue's own links change it, so it has to be live.
+		id, err := resolveLive(ctx, tx, partialID)
+		if err != nil {
+			return err
+		}
+		all, err := sqlite.LinksOf(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		for _, l := range all {
+			if !meant(id, wording, l) {
+				continue
+			}
+			// A link to a retired issue is left as it is: show leaves it
+			// out, and it comes back with the issue on restore.
+			other := l.From
+			if other == id {
+				other = l.To
+			}
+			if _, retired, err := resolve(ctx, tx, other); err != nil {
+				return err
+			} else if retired {
+				continue
+			}
+			if err := sqlite.DeleteLink(ctx, tx, l, t.now(), t.actor); err != nil {
+				return err
+			}
+			links = append(links, l)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return links, nil
+}
+
+// meant reports whether a link of id's is one `tess unlink ID WORDING --all`
+// means: any link with no wording; otherwise one of the wording's type with
+// id at the end the wording puts it (`blocks`: id is the blocker;
+// `blocked-by`: id is blocked), either end for related.
+func meant(id, wording string, l Link) bool {
+	if wording == "" {
+		return true
+	}
+	asked, _ := canonical(id, wording, "")
+	if l.Type != asked.Type {
+		return false
+	}
+	return l.Type == sqlite.LinkRelated || (asked.From == id) == (l.From == id)
+}
+
 // checkHierarchy refuses a link that would leave a blocks link between an
 // issue and its own ancestor (ADR-0016): the blocks link itself, or the
 // parent link that puts the two ends of one in the same line. Either way

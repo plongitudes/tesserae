@@ -58,6 +58,12 @@ tess link B discovered-from A          B was found while working on A
 tess link A B C blocks D E             several IDs on either side: the link type splits them,
                                        and every pair on the left × right becomes a link
 tess unlink A TYPE B                   same forms as link
+tess unlink A --all                    every link A has, of every type (tess-joc, 2026-11-29)
+tess unlink A blocks --all             every link where A blocks something; each wording keeps its
+                                       direction (blocked-by: everything blocking A; child-of: A's
+                                       parent; related: either way round). Links to retired issues
+                                       are left as they are, as show leaves them out; nothing to
+                                       remove is a success with no lines
 
 tess comment ID TEXT                   or "-" to read stdin
 tess import PATH [--prefix P]          old bd issues.jsonl, or a directory holding .beads/issues.jsonl

@@ -151,6 +151,10 @@ type Tracker interface {
 	// Unlink removes the link `a WORDING b` for every pair, all of them or
 	// none, and returns the links removed.
 	Unlink(ctx context.Context, left []string, wording string, right []string) ([]Link, error)
+	// UnlinkAll removes every link an issue has, or with a wording every
+	// link of that type in the wording's direction (cli.md, unlink). Links
+	// whose other end is retired are left alone. Never nil.
+	UnlinkAll(ctx context.Context, partialID, wording string) ([]Link, error)
 	// Retire hides each issue named, all of them or none, and reports the
 	// issues that are no longer blocked because of it. A reason, if given,
 	// is kept as a comment on each.

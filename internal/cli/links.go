@@ -110,23 +110,65 @@ links is refused, none is made.`,
 }
 
 func (a *app) unlinkCmd() *cobra.Command {
-	return a.linkCommand("unlink",
+	var all bool
+	cmd := a.linkCommand("unlink",
 		"Remove the links between issues; takes the same wordings as link", `
 Either wording of a link removes it, whichever one it was made with.
 Removing a link that isn't there is refused.
 
 Either side can name several issues, as with link: the link between every
-issue on the left and every issue on the right is removed, or none is.`,
+issue on the left and every issue on the right is removed, or none is.
+
+With --all, one issue and no second side: every link the issue has, or with
+a link type, every link of that type in the wording's direction (blocks:
+everything it blocks; blocked-by: everything blocking it). Links to retired
+issues are left as they are. Nothing to remove is not an error.`,
 		`  tess unlink api-7kq blocks api-m2x
   tess unlink api-m2x blocked-by api-7kq          # the same link as the line above
   tess unlink api-m2x child-of api-7kq
   tess unlink api-7kq related api-m2x
   tess unlink api-7kq api-m2x blocks api-r4d      # two links: each on the left no longer blocks api-r4d
-  tess unlink api-7kq blocks api-m2x --json`,
+  tess unlink api-7kq blocks api-m2x --json
+  tess unlink api-7kq blocks --all                # api-7kq blocks nothing any more
+  tess unlink api-7kq --all                       # api-7kq has no links at all`,
 		"unlinked",
 		func(tr tracker.Tracker, ctx context.Context, left []string, wording string, right []string) ([]tracker.Link, error) {
 			return tr.Unlink(ctx, left, wording, right)
 		})
+	cmd.Use = "unlink ID... TYPE ID...\nunlink ID [TYPE] --all"
+	pairs, pairsRun := cmd.Args, cmd.RunE
+	cmd.Args = func(cmd *cobra.Command, args []string) error {
+		if !all {
+			return pairs(cmd, args)
+		}
+		switch {
+		case len(args) == 1, len(args) == 2 && tracker.IsLinkWording(args[1]):
+			return nil
+		}
+		return usage("unlink --all takes one issue, or one issue and a link type, as in `tess unlink A --all` or `tess unlink A blocks --all`")
+	}
+	cmd.RunE = action(func(cmd *cobra.Command, args []string) error {
+		if !all {
+			return pairsRun(cmd, args)
+		}
+		wording := ""
+		if len(args) == 2 {
+			wording = args[1]
+		}
+		return withTracker(cmd.Context(), func(tr tracker.Tracker) error {
+			links, err := tr.UnlinkAll(cmd.Context(), args[0], wording)
+			if err != nil {
+				return err
+			}
+			return a.print(links, func(w io.Writer) {
+				for _, link := range links {
+					fmt.Fprintf(w, "unlinked %s %s %s\n", link.From, link.Type, link.To)
+				}
+			})
+		})
+	})
+	cmd.Flags().BoolVar(&all, "all", false, "remove every link the issue has, or every link of the given type")
+	return cmd
 }
 
 // writeTree writes a node as a list line, then what is under it, one step

@@ -393,7 +393,7 @@ func TestCommandLineErrorsPrintUsageAndNoHint(t *testing.T) {
 		"wrong number of arguments":     {[]string{"create"}, "tess create TITLE [-t TYPE] [-p N] [-l LABEL]... [--parent ID] [-b ID]... [-a NAME] [-d TEXT] [--design TEXT] [--acceptance TEXT] [--notes TEXT]", "tess create"},
 		"cobra's own argument count":    {[]string{"comment", id}, "tess comment ID TEXT", "tess comment"},
 		"no link type":                  {[]string{"link", id}, "tess link ID... TYPE ID...", "tess link"},
-		"unknown link type":             {[]string{"unlink", id, "duplicates", id}, "tess unlink ID... TYPE ID...", "tess unlink"},
+		"unknown link type":             {[]string{"unlink", id, "duplicates", id}, "tess unlink ID... TYPE ID...\n   or: tess unlink ID [TYPE] --all", "tess unlink"},
 		"status without a status":       {[]string{"status", id}, "tess status ID... STATUS [-r REASON] [--force]", "tess status"},
 		"unknown flag":                  {[]string{"list", "--frobnicate"}, "tess list [--status STATUS] [--type TYPE] [--label LABEL] [--assignee NAME] [--parent ID] [--blocked] [-s TEXT] [--all] [--retired] [-n N] [--flat|--tree]", "tess list"},
 		"flag without its value":        {[]string{"list", "-n"}, "tess list [--status STATUS] [--type TYPE] [--label LABEL] [--assignee NAME] [--parent ID] [--blocked] [-s TEXT] [--all] [--retired] [-n N] [--flat|--tree]", "tess list"},

@@ -53,6 +53,36 @@ func TestUnlinkTakesEitherWordingAndPrintsTheLinkRemoved(t *testing.T) {
 	}
 }
 
+func TestUnlinkAllPrintsEveryLinkRemovedAndAnEmptyArrayForNone(t *testing.T) {
+	inInitialisedRepo(t)
+	a, b, c := newID(t, "A"), newID(t, "B"), newID(t, "C")
+	ok[[]any](t, "link", a, "blocks", b)
+	ok[[]any](t, "link", c, "blocks", a)
+	r := tess(t, "unlink", a, "blocks", "--all")
+	if want := "unlinked " + a + " blocks " + b + "\n"; r.code != 0 || r.stdout != want {
+		t.Errorf("exit %d, stdout %q, want %q (%s)", r.code, r.stdout, want, r.stderr)
+	}
+	if got := ok[[]any](t, "unlink", a, "blocks", "--all"); len(got) != 0 {
+		t.Errorf("a second --all printed %v, want []", got)
+	}
+	if r := tess(t, "unlink", a, "blocks", "--all", "--json"); r.stdout != "[]\n" {
+		t.Errorf("--json with nothing to remove printed %q, want []", r.stdout)
+	}
+	got := ok[[]any](t, "unlink", a, "--all")
+	if want := ([]any{object{"from": c, "type": "blocks", "to": a}}); !reflect.DeepEqual(got, want) {
+		t.Errorf("unlink --all printed %v, want %v", got, want)
+	}
+}
+
+func TestUnlinkAllTakesOneIssueOrOneIssueAndAType(t *testing.T) {
+	inInitialisedRepo(t)
+	a, b := newID(t, "A"), newID(t, "B")
+	wantError(t, tess(t, "unlink", a, b, "--all", "--json"), "invalid_argument")
+	wantError(t, tess(t, "unlink", "--all", "--json"), "invalid_argument")
+	wantError(t, tess(t, "unlink", a, "frobs", "--all", "--json"), "invalid_argument")
+	wantError(t, tess(t, "unlink", a, "blocks", b, "--all", "--json"), "invalid_argument")
+}
+
 func TestLinkAndUnlinkPlainOutputNamesTheCanonicalLink(t *testing.T) {
 	inInitialisedRepo(t)
 	a, b := newID(t, "A"), newID(t, "B")
