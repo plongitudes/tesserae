@@ -146,7 +146,7 @@ func (a *app) showCommand() *cobra.Command {
 		fields        []string
 	)
 	cmd := &cobra.Command{
-		Use:   "show ID... [--history] [--tree]\nshow ID --field FIELD...",
+		Use:   "show ID... [--history] [-t]\nshow ID --field FIELD...",
 		Short: "Show issues in full, with their links and comments",
 		Long: `Show issues in full, with their links and comments.
 
@@ -230,7 +230,7 @@ or not. F is any key of the issue object, as --json prints it.
 		}),
 	}
 	cmd.Flags().BoolVar(&history, "history", false, "add the issue's history: every change, oldest first")
-	cmd.Flags().BoolVar(&tree, "tree", false, "add the issue's children and blockers, nested, and theirs")
+	cmd.Flags().BoolVarP(&tree, "tree", "t", false, "add the issue's children and blockers, nested, and theirs")
 	cmd.Flags().StringSliceVar(&fields, "field", nil, "print the raw value of one `FIELD` (one ID); repeated, or F,G, one JSON object of those fields")
 	return cmd
 }

@@ -295,12 +295,12 @@ func TestHelpReadsAsSyntax(t *testing.T) {
 func TestShowHasTwoSynopsisLines(t *testing.T) {
 	inInitialisedRepo(t)
 	r := tess(t, "show", "--help")
-	want := "Usage:\n  tess show ID... [--history] [--tree]\n  tess show ID --field FIELD...\n"
+	want := "Usage:\n  tess show ID... [--history] [-t]\n  tess show ID --field FIELD...\n"
 	if !strings.Contains(r.stdout, want) {
 		t.Errorf("show --help doesn't have\n%s\nin\n%s", want, r.stdout)
 	}
 	r = tess(t, "show")
-	want = "usage: tess show ID... [--history] [--tree]\n   or: tess show ID --field FIELD...\nrun 'tess show --help' for examples\n"
+	want = "usage: tess show ID... [--history] [-t]\n   or: tess show ID --field FIELD...\nrun 'tess show --help' for examples\n"
 	if !strings.HasSuffix(r.stderr, want) {
 		t.Errorf("stderr is %q, want it to end with %q", r.stderr, want)
 	}

@@ -610,3 +610,24 @@ func TestShowFieldRefusals(t *testing.T) {
 	wantError(t, tess(t, "show", a, "--field", "", "--json"), "invalid_argument")
 	wantError(t, tess(t, "show", "t-zzzzzzzz", "--field", "notes", "--json"), "not_found")
 }
+
+// -t is --tree on show, list and ready. It is the one short flag whose meaning
+// changes between commands (-t is --type on create and update), chosen because
+// the tree is what a person asks for most on those three and none of them has a
+// --type short flag to collide with.
+func TestTreeHasAShortFlag(t *testing.T) {
+	inInitialisedRepo(t)
+	parent := newID(t, "Parent")
+	child := newID(t, "Child")
+	tess(t, "link", parent, "parent-of", child)
+	if got := ok[object](t, "show", parent, "-t"); got["tree"] == nil {
+		t.Errorf("show -t printed no tree: %v", got)
+	}
+	for _, cmd := range []string{"list", "ready"} {
+		long := tess(t, cmd, "--tree")
+		short := tess(t, cmd, "-t")
+		if short.stdout != long.stdout {
+			t.Errorf("%s -t printed %q, --tree %q", cmd, short.stdout, long.stdout)
+		}
+	}
+}

@@ -24,7 +24,7 @@ tess create TITLE [flags]              create an issue; prints its ID
 
 tess show ID...                        full detail incl. dependencies and comments
     --history                          add every change, oldest first (ADR-0013)
-    --tree                             add the issue's children and blockers, nested, and theirs
+    -t, --tree                         add the issue's children and blockers, nested, and theirs
     --field F...                       print one field's raw value (one ID); agents pipe it to a file.
                                        Several fields (repeated, or F,G) print one JSON object of just
                                        those keys, in the issue object's order, --json or not; the help
@@ -110,7 +110,7 @@ Not in v1: `stats`, `export`, `quickstart`/`prime` (agent context integration), 
   tess create TITLE [-t TYPE] [-p N] [-l LABEL]... [--parent ID] [-b ID]... [-a NAME] [-d TEXT] [--design TEXT] [--acceptance TEXT] [--notes TEXT]
   tess link ID... TYPE ID...
   tess status ID... STATUS [-r REASON] [--force]
-  tess show ID... [--history] [--tree]
+  tess show ID... [--history] [-t]
   tess show ID --field FIELD...
   ```
 - Errors go to stderr. With `--json`, stderr is `{"error": {"code": "...", "message": "...", "hint": "..."}}` and `code` is stable (`not_found`, `ambiguous_id`, `cycle`, `retired`, ...). Exit status is non-zero.
@@ -130,7 +130,7 @@ Not in v1: `stats`, `export`, `quickstart`/`prime` (agent context integration), 
 ## Notes
 
 - Status changes go through `tess status` only, not `update` ([ADR-0018](../adr/0018-one-status-command.md)). `waiting` can't be set; it's how `ready` displays when blocked.
-- `--tree` means the same thing on `list` and `show`: place the issue in its hierarchy. `list --tree` puts results under their ancestors; `show --tree` prints the issue (whose `ancestors` it already lists) and then what hangs off it, children and blockers, nested. There is no separate `tree` command (dogfood checkpoint, 2026-11-16).
+- `--tree` (`-t`) means the same thing on `list` and `show`: place the issue in its hierarchy. `list --tree` puts results under their ancestors; `show --tree` prints the issue (whose `ancestors` it already lists) and then what hangs off it, children and blockers, nested. There is no separate `tree` command (dogfood checkpoint, 2026-11-16).
 - A `blocks` link between an issue and its own ancestor or descendant is refused with code `cycle` in both directions ([ADR-0016](../adr/0016-hierarchy-rules.md)): a child already holds its parent, and a blocked ancestor blocks its descendants, so either direction is a dependency the issue could never satisfy.
 - No ordinary command mentions sync state. "Issues changed since the last sync" appears in `doctor` and the session-start facts, nowhere else (loop 2 design session, 2026-11-20).
 - `show --field F` prints the raw value: text exactly as stored, scalars plainly, `null` as nothing; with `--json`, the value as JSON. Several fields print one JSON object of those keys, since texts are multi-line and have no plain layout side by side. `F` is any key of the issue object, so `tess show ID --field notes > notes.md` and `tess update ID --notes - --append < more.md` round-trip without re-sending.

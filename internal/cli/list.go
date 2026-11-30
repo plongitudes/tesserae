@@ -20,14 +20,14 @@ type layout struct{ flat, tree bool }
 
 func (l *layout) flags(cmd *cobra.Command) {
 	cmd.Flags().BoolVar(&l.flat, "flat", false, "one line per issue, no headers (the default when stdout isn't a terminal)")
-	cmd.Flags().BoolVar(&l.tree, "tree", false, "each issue under its ancestors (the default on a terminal)")
+	cmd.Flags().BoolVarP(&l.tree, "tree", "t", false, "each issue under its ancestors (the default on a terminal)")
 }
 
 func (a *app) readyCommand() *cobra.Command {
 	var l layout
 	filter := tracker.Filter{Ready: true}
 	cmd := &cobra.Command{
-		Use:   "ready [-n N] [--flat|--tree]",
+		Use:   "ready [-n N] [--flat|-t]",
 		Short: "List the issues that can be worked on now, by priority",
 		Long: `List the issues that can be worked on now, by priority.
 
@@ -54,7 +54,7 @@ func (a *app) listCommand() *cobra.Command {
 	var l layout
 	var filter tracker.Filter
 	cmd := &cobra.Command{
-		Use:   "list [--status STATUS] [--type TYPE] [--label LABEL] [--assignee NAME] [--parent ID] [--blocked] [-s TEXT] [--all] [--retired] [-n N] [--flat|--tree]",
+		Use:   "list [--status STATUS] [--type TYPE] [--label LABEL] [--assignee NAME] [--parent ID] [--blocked] [-s TEXT] [--all] [--retired] [-n N] [--flat|-t]",
 		Short: "List issues, by priority; done, omit and retired issues are left out",
 		Long: `List issues, by priority; done, omit and retired issues are left out.
 

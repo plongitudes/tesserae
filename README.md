@@ -40,7 +40,7 @@ IDs are the prefix and a short hash, `api-7kq`, which grows a character as the t
 |---|---|
 | `tess ready` | issues that can be worked on now, by priority |
 | `tess create "Title" -p 1` | add an issue; prints its ID |
-| `tess show ID` | one issue in full; `--tree`, `--history`, `--field F` |
+| `tess show ID` | one issue in full; `-t` (tree), `--history`, `--field F` |
 | `tess update ID --notes "..."` | change fields; `--append` adds to a text |
 | `tess status ID in-progress` | or `ready`, `pending-review`, `held`, `done`, `omit` |
 | `tess comment ID "Text"` | add a comment |

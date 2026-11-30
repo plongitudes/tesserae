@@ -67,7 +67,7 @@ json stdout .id $E
 json stdout .tree.id $E
 json stdout .tree.blocked_by[*].id has $A
 json stdout .tree.blocked_by[*].id has $B
-exec tess show $E --tree
+exec tess show $E -t
 stdout $A
 stdout $B
 exec tess show $E --json
