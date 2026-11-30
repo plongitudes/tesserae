@@ -157,9 +157,11 @@ the order asked. A retired issue can be shown by its exact ID.
 it, nested, and theirs in turn ("tree" in the JSON).
 
 --field F takes one ID and prints that field alone, raw: a text exactly as
-stored, with no newline added; a number, a date or a status on one line; a
-list one value to a line; and nothing at all for a field that is not set.
-With --json it prints the field's value as JSON. Several fields (--field F
+stored, with no newline added, so it can go to a file and come back with
+"-"; a number, a date or a status on one line, as a shell expects; a list
+one value to a line; a list of objects or an object (links, comments,
+history, tree) as indented JSON; and nothing at all for a field that is not
+set. With --json it prints the field's value as JSON. Several fields (--field F
 --field G, or --field F,G) print one JSON object of just those keys, --json
 or not. F is any key of the issue object, as --json prints it.
 

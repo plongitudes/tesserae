@@ -28,6 +28,8 @@ tess show ID...                        full detail incl. dependencies and commen
                                        `diff`, a line listing (tess-yuh, 2026-11-30)
     -t, --tree                         add the issue's children and blockers, nested, and theirs
     --field F...                       print one field's raw value (one ID); agents pipe it to a file.
+                                       Texts verbatim, scalars and list items one to a line, objects
+                                       as indented JSON, null as nothing (tess-w4v, 2026-11-30).
                                        Several fields (repeated, or F,G) print one JSON object of just
                                        those keys, in the issue object's order, --json or not; the help
                                        lists the field names (tess-p7w, 2026-11-29)

@@ -40,6 +40,19 @@ exec tess show $B --field priority
 stdout '^0$'
 exec tess show $A --field assignee
 ! stdout .
+# A list of scalars is one value to a line; an object, or a list of objects,
+# is indented JSON.
+exec tess show $B --field labels
+cmp stdout labels.txt
+exec tess show $B --field links
+stdout '^{$'
+stdout '^  "blocks": \[\],$'
+exec tess show $B --field comments
+! stdout .
+exec tess comment $B 'Noted' --json
+exec tess show $B --field comments
+stdout '^\[$'
+stdout '^    "text": "Noted"'
 exec tess show $B --field notes --json
 stdout '^"Seen twice"$'
 exec tess show $B --field labels --json
@@ -95,3 +108,6 @@ json stderr .error.code not_found
 -- desc.txt --
 line one
 line two
+-- labels.txt --
+auth
+ui
