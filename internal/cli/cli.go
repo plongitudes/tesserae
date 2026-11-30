@@ -100,6 +100,10 @@ const codeInternal = "internal"
 type usageError struct {
 	message string
 	code    string // "" is invalid_argument
+	// form is which synopsis line the error is about, counted from 1, on a
+	// command with two forms; 0 when the error can't say, and every line
+	// is shown (tess-te4, 2026-11-30).
+	form int
 }
 
 func (u *usageError) Error() string { return u.message }
@@ -108,6 +112,14 @@ func (u *usageError) Error() string { return u.message }
 // use line can't say, such as the values a flag takes.
 func usage(format string, args ...any) error {
 	return &usageError{message: fmt.Sprintf(format, args...)}
+}
+
+// usageIn is usage for a command with two forms, when the error is about
+// one of them: form counts the synopsis lines from 1, and the error shows
+// that line alone. An error about the wrong form would be a worse answer
+// than both.
+func usageIn(form int, format string, args ...any) error {
+	return &usageError{message: fmt.Sprintf(format, args...), form: form}
 }
 
 // action wraps a command's body so that every error leaving it is a refusal
@@ -139,13 +151,18 @@ type errorBody struct {
 // an `error:` line followed by one of two things (cli.md, Output). A
 // refusal has its hint, the next command to try. A command-line error has
 // the synopsis of cmd, the command it was made for (a second form on an
-// "or:" line, as git prints one), and where that command's examples are; in
-// the envelope the synopsis is the hint.
+// "or:" line, as git prints one, unless the error says which form it is
+// about), and where that command's examples are; in the envelope the
+// synopsis is the hint.
 func (a *app) printError(err error, cmd *cobra.Command, asJSON bool) {
 	refusal, commandLine := classify(err)
 	var lines []string
 	if commandLine {
 		lines = synopsis(cmd)
+		var u *usageError
+		if errors.As(err, &u) && u.form > 0 && u.form <= len(lines) {
+			lines = lines[u.form-1 : u.form]
+		}
 		refusal.Hint = strings.Join(lines, "\n")
 	}
 	switch {

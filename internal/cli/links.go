@@ -21,17 +21,17 @@ func splitLinkArgs(name string, args []string) (left []string, wording string, r
 			continue
 		}
 		if at >= 0 {
-			return nil, "", nil, usage("%s takes one link type, and got both %s and %s", name, args[at], arg)
+			return nil, "", nil, usageIn(1, "%s takes one link type, and got both %s and %s", name, args[at], arg)
 		}
 		at = i
 	}
 	switch {
 	case at < 0 && len(args) == 3:
-		return nil, "", nil, usage("unknown link type %q; %s", args[1], types)
+		return nil, "", nil, usageIn(1, "unknown link type %q; %s", args[1], types)
 	case at < 0:
-		return nil, "", nil, usage("%s takes issues, a link type, and issues; %s", name, types)
+		return nil, "", nil, usageIn(1, "%s takes issues, a link type, and issues; %s", name, types)
 	case at == 0 || at == len(args)-1:
-		return nil, "", nil, usage("%s takes at least one issue on each side of %s", name, args[at])
+		return nil, "", nil, usageIn(1, "%s takes at least one issue on each side of %s", name, args[at])
 	}
 	return args[:at], args[at], args[at+1:], nil
 }
@@ -145,7 +145,7 @@ issues are left as they are. Nothing to remove is not an error.`,
 		case len(args) == 1, len(args) == 2 && tracker.IsLinkWording(args[1]):
 			return nil
 		}
-		return usage("unlink --all takes one issue, or one issue and a link type, as in `tess unlink A --all` or `tess unlink A blocks --all`")
+		return usageIn(2, "unlink --all takes one issue, or one issue and a link type, as in `tess unlink A --all` or `tess unlink A blocks --all`")
 	}
 	cmd.RunE = action(func(cmd *cobra.Command, args []string) error {
 		if !all {

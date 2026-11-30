@@ -35,7 +35,7 @@ func checkField(field string) error {
 	if slices.Contains(issueFields, field) {
 		return nil
 	}
-	return usage("an issue has no field %q; the fields are %s", field, strings.Join(issueFields, ", "))
+	return usageIn(2, "an issue has no field %q; the fields are %s", field, strings.Join(issueFields, ", "))
 }
 
 // printFields writes several fields of an issue as one JSON object of just

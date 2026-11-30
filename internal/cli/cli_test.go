@@ -393,7 +393,9 @@ func TestCommandLineErrorsPrintUsageAndNoHint(t *testing.T) {
 		"wrong number of arguments":     {[]string{"create"}, "tess create TITLE [-t TYPE] [-p N] [-l LABEL]... [--parent ID] [-b ID]... [-a NAME] [-d TEXT] [--design TEXT] [--acceptance TEXT] [--notes TEXT]", "tess create"},
 		"cobra's own argument count":    {[]string{"comment", id}, "tess comment ID TEXT", "tess comment"},
 		"no link type":                  {[]string{"link", id}, "tess link ID... TYPE ID...", "tess link"},
-		"unknown link type":             {[]string{"unlink", id, "duplicates", id}, "tess unlink ID... TYPE ID...\n   or: tess unlink ID [TYPE] --all", "tess unlink"},
+		"unknown link type":             {[]string{"unlink", id, "duplicates", id}, "tess unlink ID... TYPE ID...", "tess unlink"},
+		"--all with two issues":         {[]string{"unlink", id, id, "--all"}, "tess unlink ID [TYPE] --all", "tess unlink"},
+		"unknown flag on unlink":        {[]string{"unlink", "--frob"}, "tess unlink ID... TYPE ID...\n   or: tess unlink ID [TYPE] --all", "tess unlink"},
 		"status without a status":       {[]string{"status", id}, "tess status ID... STATUS [-r REASON] [--force]", "tess status"},
 		"unknown flag":                  {[]string{"list", "--frobnicate"}, "tess list [--status STATUS] [--type TYPE] [--label LABEL] [--assignee NAME] [--parent ID] [--blocked] [-s TEXT] [--all] [--retired] [-n N] [--flat|-t]", "tess list"},
 		"flag without its value":        {[]string{"list", "-n"}, "tess list [--status STATUS] [--type TYPE] [--label LABEL] [--assignee NAME] [--parent ID] [--blocked] [-s TEXT] [--all] [--retired] [-n N] [--flat|-t]", "tess list"},
@@ -402,8 +404,8 @@ func TestCommandLineErrorsPrintUsageAndNoHint(t *testing.T) {
 		"bad type on create":            {[]string{"create", "An issue", "-t", "saga"}, "tess create TITLE [-t TYPE] [-p N] [-l LABEL]... [--parent ID] [-b ID]... [-a NAME] [-d TEXT] [--design TEXT] [--acceptance TEXT] [--notes TEXT]", "tess create"},
 		"bad type on list":              {[]string{"list", "--type", "saga"}, "tess list [--status STATUS] [--type TYPE] [--label LABEL] [--assignee NAME] [--parent ID] [--blocked] [-s TEXT] [--all] [--retired] [-n N] [--flat|-t]", "tess list"},
 		"bad flag value, by tess":       {[]string{"update", id, "--due", "tomorrow"}, "tess update ID [--title TITLE] [-t TYPE] [-p N] [-a NAME] [--owner NAME] [--due DATE] [--add-label LABEL]... [--remove-label LABEL]... [-d TEXT] [--design TEXT] [--acceptance TEXT] [--notes TEXT] [--append]", "tess update"},
-		"unknown field":                 {[]string{"show", id, "--field", "nope"}, "tess show ID... [--history] [-t]\n   or: tess show ID --field FIELD...", "tess show"},
-		"--field with two issues":       {[]string{"show", id, id, "--field", "notes"}, "tess show ID... [--history] [-t]\n   or: tess show ID --field FIELD...", "tess show"},
+		"unknown field":                 {[]string{"show", id, "--field", "nope"}, "tess show ID --field FIELD...", "tess show"},
+		"--field with two issues":       {[]string{"show", id, id, "--field", "notes"}, "tess show ID --field FIELD...", "tess show"},
 		"flags that exclude each other": {[]string{"list", "--flat", "--tree"}, "tess list [--status STATUS] [--type TYPE] [--label LABEL] [--assignee NAME] [--parent ID] [--blocked] [-s TEXT] [--all] [--retired] [-n N] [--flat|-t]", "tess list"},
 		"nothing to change":             {[]string{"update", id}, "tess update ID [--title TITLE] [-t TYPE] [-p N] [-a NAME] [--owner NAME] [--due DATE] [--add-label LABEL]... [--remove-label LABEL]... [-d TEXT] [--design TEXT] [--acceptance TEXT] [--notes TEXT] [--append]", "tess update"},
 		"unknown command":               {[]string{"frobnicate"}, "tess [COMMAND]", "tess"},
@@ -511,5 +513,33 @@ func TestBadStatusValuesPrintUsageAndKeepTheirCode(t *testing.T) {
 				t.Errorf("message %q doesn't say %q", msg, tc.want)
 			}
 		})
+	}
+}
+
+// A command-line error that cobra finds can't say which form the user
+// meant, so both are shown; one tess finds after parsing shows its own.
+func TestUsageErrorShowsTheFormItIsAbout(t *testing.T) {
+	inInitialisedRepo(t)
+	id := newID(t, "One")
+	both := "tess show ID... [--history] [-t]\ntess show ID --field FIELD..."
+	cases := map[string]struct {
+		args []string
+		hint string
+	}{
+		"missing argument, by cobra": {[]string{"show"}, both},
+		"unknown flag, by cobra":     {[]string{"show", id, "--frob"}, both},
+		"an error about --field":     {[]string{"show", id, "--field", "nope"}, "tess show ID --field FIELD..."},
+	}
+	for name, c := range cases {
+		r := tess(t, append(c.args, "--json")...)
+		var got struct {
+			Error struct{ Hint string }
+		}
+		if err := json.Unmarshal([]byte(r.stderr), &got); err != nil {
+			t.Fatalf("%s: stderr %q: %v", name, r.stderr, err)
+		}
+		if got.Error.Hint != c.hint {
+			t.Errorf("%s: hint %q, want %q", name, got.Error.Hint, c.hint)
+		}
 	}
 }

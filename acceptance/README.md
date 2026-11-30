@@ -85,7 +85,7 @@ Ordering for `list` and `ready`: priority ascending, then `created_at`, then `id
 
 ### Errors
 
-stderr is `{"error": {"code": "...", "message": "...", "hint": "..."}}`, exit 1. `hint` is a one-line suggestion and may be `null`. Plain mode prints `error: <message>` and then, for a refusal, `hint: <hint>`. A command-line error (wrong number of arguments, unknown command or flag, bad flag value) prints instead `usage: <the command's use line>` and `run 'tess COMMAND --help' for examples`, and its JSON `hint` is that use line (dogfood checkpoint, 2026-11-16). Stable codes:
+stderr is `{"error": {"code": "...", "message": "...", "hint": "..."}}`, exit 1. `hint` is a one-line suggestion and may be `null`. Plain mode prints `error: <message>` and then, for a refusal, `hint: <hint>`. A command-line error (wrong number of arguments, unknown command or flag, bad flag value) prints instead `usage: <the command's use line>` and `run 'tess COMMAND --help' for examples`, and its JSON `hint` is that use line (dogfood checkpoint, 2026-11-16). A command with two forms (`show`, `unlink`) shows the form the error is about when the error can say, which is every error tess finds itself after parsing (`--field` with two issues, an unknown field, a bad link type, `--all` with two issues); when it can't, as for an unknown flag or a missing argument, it shows both forms, `or:` between them in plain mode and newline-joined in the hint (tess-te4, 2026-11-30). Stable codes:
 
 | Code | When |
 |---|---|

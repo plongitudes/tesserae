@@ -178,7 +178,7 @@ or not. F is any key of the issue object, as --json prints it.
 			one := cmd.Flags().Changed("field")
 			if one {
 				if len(args) != 1 {
-					return usage("--field takes one issue, and got %d", len(args))
+					return usageIn(2, "--field takes one issue, and got %d", len(args))
 				}
 				fields = slices.Compact(fields) // named twice is named once
 				if len(fields) == 0 {
