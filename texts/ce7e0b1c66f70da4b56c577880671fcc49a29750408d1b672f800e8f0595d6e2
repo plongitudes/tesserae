@@ -1,0 +1,7 @@
+Done in the commit after a25b1e3 (-t) on main.
+- internal/textdiff wraps go-udiff: Unified (line listing for JSON) and Words (git-style word spans). Word diff maps each token to a rune and diffs the rune strings, diff-match-patch's line-mode trick, since go-udiff diffs strings only.
+- udiff.Lines treats a last line without a newline as different from one with; texts are newline-terminated before diffing.
+- Store loads OldText/NewText (json:"-") for text events; the tracker fills Diff. Bodies never serialise: --append logs the whole text each time, so bodies-by-default would be quadratic.
+- Plain event line keeps the 'ATTR old → new' grammar with sides (empty)/text; diff indented 4 under it. Colour restarts per line so pagers cope.
+- Acceptance 'json' wants are parsed as JSON first, so newlines in a want go as a JSON string literal; new steps run on a fresh issue so indexes start at 0.
+- No --hashes flag; add one if a history ever gets heavy.

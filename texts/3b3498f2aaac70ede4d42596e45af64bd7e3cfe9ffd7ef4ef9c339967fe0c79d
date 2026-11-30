@@ -1,0 +1,8 @@
+Text events (description, design, acceptance_criteria, notes) log SHA-256 hashes (ADR-0013, ADR-0014). The plain history line reads 'notes text e3b0c44298fc → text 908056463466', which tells a reader only that the text changed. Neither a person nor an agent can go from the hash to the body; the CLI takes no hash.
+
+Agreed design (2026-11-30):
+- Plain 'show --history': each text event prints a word-level diff under the event line, git --word-diff style: words as the diff unit inside paragraphs that changed on both sides, whole paragraphs where one side is absent. '(empty)' for an empty side. No hunk headers; there is no file position to point at.
+- JSON: text events keep old_value and new_value as hashes (the acceptance contract) and gain 'diff', a line-level unified diff of the two bodies, '-'/'+' lines, no headers. Always present; no flag. The delta is small even when the bodies are not: --append logs the whole resulting text each time, so bodies-by-default would grow with the square of the edit count. A --hashes flag to drop 'diff' can come later if a history ever gets heavy.
+- Comments are records, not events, and are unaffected.
+- Diff library: github.com/aymanbagabas/go-udiff (the Go tools team's internal Myers diff with symbols exported, zero deps). Word diff is tokenising each side into words and running the same differ on the word lists, as git does; the rendering is ours. Adding the module amends ADR-0020.
+- The old bodies are already in the write-once texts table, so this is a read, not a schema change. Sync is unaffected: 'diff' is derived at display time, never stored.

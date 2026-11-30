@@ -1,0 +1,6 @@
+- 'tess show ID --history' prints no hash; each text event shows a word-level diff, '(empty)' when a side is empty.
+- 'tess show ID --history --json' text events have 'diff' alongside the unchanged old_value and new_value hashes.
+- An appended paragraph diffs as one added paragraph; a reworded sentence marks only the changed words.
+- Colour follows the existing rule: only on a TTY and never under NO_COLOR.
+- go.mod gains go-udiff and ADR-0020's table gains a row.
+- acceptance/README.md and docs/design/cli.md say what 'diff' is.
