@@ -555,6 +555,50 @@ func TestShowFieldReachesEveryKeyOfTheIssueObject(t *testing.T) {
 	}
 }
 
+func TestShowSeveralFieldsPrintOneObjectInTheIssuesOrder(t *testing.T) {
+	inInitialisedRepo(t)
+	id := newID(t, "Full", "-p", "1", "--notes", "two\nlines", "-l", "x")
+	// Asked out of order, named twice, --json or not: the same object.
+	for _, args := range [][]string{
+		{"--field", "labels,priority,notes"},
+		{"--field", "notes", "--field", "priority", "--field", "labels", "--field", "labels"},
+		{"--field", "labels,priority", "--field", "notes", "--json"},
+	} {
+		r := tess(t, append([]string{"show", id}, args...)...)
+		if want := `{"notes":"two\nlines","priority":1,"labels":["x"]}` + "\n"; r.code != 0 || r.stdout != want {
+			t.Errorf("%v: exit %d (%s), stdout %q, want %q", args, r.code, r.stderr, r.stdout, want)
+		}
+	}
+	// A key the object leaves out reads as null; history and tree load.
+	got := ok[object](t, "show", id, "--field", "previous_status,history")
+	if got["previous_status"] != nil || len(got["history"].([]any)) != 0 {
+		t.Errorf("object is %v", got)
+	}
+	wantError(t, tess(t, "show", id, "--field", "title,nope", "--json"), "invalid_argument")
+}
+
+func TestJSONHasAShortFlag(t *testing.T) {
+	inInitialisedRepo(t)
+	id := newID(t, "One")
+	if got := ok[object](t, "show", id, "-j"); got["id"] != id {
+		t.Errorf("show -j printed %v", got)
+	}
+	r := tess(t, "show", id, "-j", "--field", "title")
+	if r.stdout != `"One"`+"\n" {
+		t.Errorf("-j --field title printed %q", r.stdout)
+	}
+}
+
+func TestShowHelpListsTheFieldNames(t *testing.T) {
+	isolate(t)
+	r := tess(t, "show", "--help")
+	for _, field := range []string{"The fields: id, title,", "acceptance_criteria", "previous_status", "comments, previous_status, history, tree."} {
+		if !strings.Contains(r.stdout, field) {
+			t.Errorf("show --help does not list %q:\n%s", field, r.stdout)
+		}
+	}
+}
+
 func TestShowFieldRefusals(t *testing.T) {
 	inInitialisedRepo(t)
 	a, b := newID(t, "A"), newID(t, "B")

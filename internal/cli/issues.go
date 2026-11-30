@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"io"
+	"slices"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -142,10 +143,10 @@ With --json the whole issue is printed.`,
 func (a *app) showCommand() *cobra.Command {
 	var (
 		history, tree bool
-		field         string
+		fields        []string
 	)
 	cmd := &cobra.Command{
-		Use:   "show ID... [--history] [--tree]\nshow ID --field FIELD",
+		Use:   "show ID... [--history] [--tree]\nshow ID --field FIELD...",
 		Short: "Show issues in full, with their links and comments",
 		Long: `Show issues in full, with their links and comments.
 
@@ -158,8 +159,11 @@ it, nested, and theirs in turn ("tree" in the JSON).
 --field F takes one ID and prints that field alone, raw: a text exactly as
 stored, with no newline added; a number, a date or a status on one line; a
 list one value to a line; and nothing at all for a field that is not set.
-With --json it prints the field's value as JSON. F is any key of the issue
-object, as --json prints it.`,
+With --json it prints the field's value as JSON. Several fields (--field F
+--field G, or --field F,G) print one JSON object of just those keys, --json
+or not. F is any key of the issue object, as --json prints it.
+
+` + fieldList,
 		Example: `  tess show api-7kq
   tess show 7kq                  # any part of an ID that names one issue
   tess show api-7kq api-m2x
@@ -167,7 +171,8 @@ object, as --json prints it.`,
   tess show api-7kq --tree       # with its children and blockers, nested
   tess show api-7kq --field notes > notes.md
   tess show api-7kq --field labels --json
-  tess show api-7kq --json`,
+  tess show api-7kq --field title,status,notes   # one JSON object of the three
+  tess show api-7kq -j`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: action(func(cmd *cobra.Command, args []string) error {
 			one := cmd.Flags().Changed("field")
@@ -175,15 +180,21 @@ object, as --json prints it.`,
 				if len(args) != 1 {
 					return usage("--field takes one issue, and got %d", len(args))
 				}
-				if err := checkField(field); err != nil {
-					return err
+				fields = slices.Compact(fields) // named twice is named once
+				if len(fields) == 0 {
+					return checkField("")
+				}
+				for _, field := range fields {
+					if err := checkField(field); err != nil {
+						return err
+					}
 				}
 			}
 			var opts []tracker.GetOption
-			if history || field == "history" {
+			if history || slices.Contains(fields, "history") {
 				opts = append(opts, tracker.WithHistory())
 			}
-			if tree || field == "tree" {
+			if tree || slices.Contains(fields, "tree") {
 				opts = append(opts, tracker.WithTree())
 			}
 			ctx := cmd.Context()
@@ -196,8 +207,11 @@ object, as --json prints it.`,
 					}
 					issues = append(issues, issue)
 				}
+				if one && len(fields) == 1 {
+					return a.printField(issues[0], fields[0])
+				}
 				if one {
-					return a.printField(issues[0], field)
+					return a.printFields(issues[0], fields)
 				}
 				// One ID is one issue object; several are an array of them.
 				var result any = issues
@@ -217,7 +231,7 @@ object, as --json prints it.`,
 	}
 	cmd.Flags().BoolVar(&history, "history", false, "add the issue's history: every change, oldest first")
 	cmd.Flags().BoolVar(&tree, "tree", false, "add the issue's children and blockers, nested, and theirs")
-	cmd.Flags().StringVar(&field, "field", "", "print the raw value of one `FIELD` (one ID): any key of the issue object")
+	cmd.Flags().StringSliceVar(&fields, "field", nil, "print the raw value of one `FIELD` (one ID); repeated, or F,G, one JSON object of those fields")
 	return cmd
 }
 

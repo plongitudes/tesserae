@@ -60,7 +60,7 @@ names one issue.`,
 	root.SetIn(a.stdin)
 	root.SetOut(a.stdout)
 	root.SetErr(a.stderr)
-	root.PersistentFlags().BoolVar(&a.json, "json", false, "print JSON: the result on stdout, an error object on stderr")
+	root.PersistentFlags().BoolVarP(&a.json, "json", "j", false, "print JSON: the result on stdout, an error object on stderr")
 	root.AddCommand(
 		a.initCommand(),
 		a.createCommand(),

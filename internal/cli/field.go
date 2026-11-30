@@ -28,11 +28,51 @@ var issueFields = func() []string {
 // stored.
 var textFields = []string{"description", "design", "acceptance_criteria", "notes"}
 
+// fieldList is the help's list of the fields, read off the same type.
+var fieldList = "The fields: " + strings.Join(issueFields, ", ") + "."
+
 func checkField(field string) error {
 	if slices.Contains(issueFields, field) {
 		return nil
 	}
 	return usage("an issue has no field %q; the fields are %s", field, strings.Join(issueFields, ", "))
+}
+
+// printFields writes several fields of an issue as one JSON object of just
+// those keys, in the issue object's order, --json or not: texts are
+// multi-line, so there is no plain layout for two of them side by side.
+func (a *app) printFields(issue tracker.Issue, fields []string) error {
+	body, err := json.Marshal(issue)
+	if err != nil {
+		return err
+	}
+	var object map[string]json.RawMessage
+	if err := json.Unmarshal(body, &object); err != nil {
+		return err
+	}
+	var out bytes.Buffer
+	out.WriteByte('{')
+	first := true
+	for _, key := range issueFields {
+		if !slices.Contains(fields, key) {
+			continue
+		}
+		if !first {
+			out.WriteByte(',')
+		}
+		first = false
+		name, _ := json.Marshal(key)
+		out.Write(name)
+		out.WriteByte(':')
+		if raw, ok := object[key]; ok {
+			out.Write(raw)
+		} else {
+			out.WriteString("null")
+		}
+	}
+	out.WriteString("}\n")
+	_, err = a.stdout.Write(out.Bytes())
+	return err
 }
 
 // printField writes one field of an issue (acceptance/README.md, "Issue

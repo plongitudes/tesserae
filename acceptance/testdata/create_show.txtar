@@ -49,6 +49,19 @@ json stderr .error.code invalid_argument
 ! exec tess show $A $B --field notes --json
 json stderr .error.code invalid_argument
 
+# Several fields: one JSON object of those keys, in the issue's order, --json
+# or not; -j is --json.
+exec tess show $B --field labels,priority
+stdout '^{"priority":0,"labels":\["auth","ui"\]}$'
+exec tess show $B --field labels --field assignee -j
+json stdout .labels '["auth","ui"]'
+json stdout .assignee alice
+json stdout .|length 2
+! exec tess show $B --field title,nope --json
+json stderr .error.code invalid_argument
+exec tess show $B -j
+json stdout .title 'Full issue'
+
 # Description from stdin.
 stdin desc.txt
 exec tess create 'From stdin' -d - --json
