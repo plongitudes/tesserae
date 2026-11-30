@@ -3,7 +3,7 @@ status: accepted
 date: 2026-11-12
 ---
 
-# v1 depends on four modules, fixed before the build loop
+# v1 depends on four modules, fixed before the build loop (five since 2026-11-30)
 
 `go.mod` is written and pinned before loop 1 runs, and the loop may not change it. The build loop runs offline ([loop-pattern.md](../loop-pattern.md)), so a dependency it wants mid-iteration can't be fetched; deciding the set up front turns "the loop quietly picks a library" into a recorded choice.
 
@@ -13,6 +13,7 @@ date: 2026-11-12
 | `github.com/spf13/cobra` v1.10 | commands, flags, `--help` | Short and long flags (`-t`/`--type`), an `Example` field per command for the example-rich help [ADR-0019](0019-agent-context-integration.md) calls for, and unknown commands and flags surface as errors we can map to `invalid_argument`. The old `bd` used it, so its structure is familiar. |
 | `github.com/oklog/ulid/v2` v2.1 | event IDs | [ADR-0013](0013-field-level-event-log.md) specifies ULIDs; sortable by time, no coordination. |
 | `github.com/rogpeppe/go-internal` v1.16 | the acceptance harness (`testscript`) | Test-only. The old `bd` behavioural spec was testscript files too. |
+| `github.com/aymanbagabas/go-udiff` v0.4 | diffs in `show --history` (added 2026-11-30, tess-yuh) | The Go tools team's internal Myers diff with its symbols exported, no dependencies of its own, by a Charm maintainer. `sergi/go-diff` (diff-match-patch) does far more than is needed and has a history of byte-versus-rune splitting bugs. Writing Myers is a hundred lines, but the same hundred lines are here already tested. |
 
 Everything else is the standard library (git is used through the user's `git` binary, see below): SHA-256 and base36 for issue IDs ([ADR-0017](0017-flat-immutable-ids.md)) and text hashes ([ADR-0014](0014-content-addressed-text.md)), `encoding/json`, ANSI escape codes written directly for colour, `golang.org/x/term`-free TTY detection via `os.File.Stat` mode bits.
 

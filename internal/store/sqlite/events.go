@@ -22,7 +22,17 @@ type Event struct {
 	Attr      string    `json:"attr"`
 	OldValue  any       `json:"old_value"`
 	NewValue  any       `json:"new_value"`
+	// For a text field's event, OldText and NewText are the bodies behind
+	// the hashes, for display; nil when the texts table lacks one (a sync
+	// snapshot is the only way that can happen). Diff is the two listed
+	// together, filled in by the tracker (tess-yuh, 2026-11-30). The log
+	// itself still holds hashes (ADR-0013, ADR-0014).
+	OldText, NewText *string `json:"-"`
+	Diff             string  `json:"diff,omitempty"`
 }
+
+// textAttrs are the event attributes whose values are text hashes.
+var textAttrs = map[string]bool{"description": true, "design": true, "acceptance_criteria": true, "notes": true}
 
 // LoadHistory fills in the issue's events, oldest first.
 func LoadHistory(ctx context.Context, tx *sql.Tx, issue *Issue) error {
@@ -55,8 +65,36 @@ func LoadHistory(ctx context.Context, tx *sql.Tx, issue *Issue) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
+	for i := range history {
+		if e := &history[i]; textAttrs[e.Attr] {
+			if e.OldText, err = readText(ctx, tx, e.OldValue); err != nil {
+				return err
+			}
+			if e.NewText, err = readText(ctx, tx, e.NewValue); err != nil {
+				return err
+			}
+		}
+	}
 	issue.History = history
 	return nil
+}
+
+// readText finds the body behind an event's text hash: nil if the value is
+// not a hash or the texts table lacks it.
+func readText(ctx context.Context, tx *sql.Tx, value any) (*string, error) {
+	hash, ok := value.(string)
+	if !ok {
+		return nil, nil
+	}
+	var body string
+	err := tx.QueryRowContext(ctx, `SELECT body FROM texts WHERE hash = ?`, hash).Scan(&body)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read text %s: %w", hash, err)
+	}
+	return &body, nil
 }
 
 // previousStatus is the status a held issue had before the hold: the old

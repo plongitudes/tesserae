@@ -3,8 +3,11 @@ package cli
 import (
 	"bytes"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/plongitudes/tesserae/internal/textdiff"
 )
 
 // tessIn runs tess with text on stdin.
@@ -629,5 +632,54 @@ func TestTreeHasAShortFlag(t *testing.T) {
 		if short.stdout != long.stdout {
 			t.Errorf("%s -t printed %q, --tree %q", cmd, short.stdout, long.stdout)
 		}
+	}
+}
+
+// A text change in the plain history is a word diff under the event line,
+// never a hash; (empty) names an empty side (tess-yuh).
+func TestShowHistoryMarksTheWordsThatChanged(t *testing.T) {
+	inInitialisedRepo(t)
+	id := newID(t, "One")
+	tess(t, "update", id, "-d", "A long description")
+	tess(t, "update", id, "-d", "A longer description")
+	tess(t, "update", id, "--notes", "Second paragraph", "--append")
+	tess(t, "update", id, "--notes", "")
+	out := tess(t, "show", id, "--history").stdout
+	for _, want := range []string{
+		": description (empty) → text\n    {+A long description+}\n",
+		": description text → text\n    A [-long-]{+longer+} description\n",
+		": notes (empty) → text\n    {+Second paragraph+}\n",
+		": notes text → (empty)\n    [-Second paragraph-]\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("history lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "e3b0c442") || regexp.MustCompile(`[0-9a-f]{12}`).MatchString(out) {
+		t.Errorf("history shows a hash:\n%s", out)
+	}
+	got := ok[object](t, "show", id, "--history", "--json")
+	events := got["history"].([]any)
+	if diff := events[1].(map[string]any)["diff"]; diff != "-A long description\n+A longer description\n" {
+		t.Errorf("JSON diff is %q", diff)
+	}
+	if _, has := events[0].(map[string]any)["old_text"]; has {
+		t.Errorf("JSON carries the bodies: %v", events[0])
+	}
+}
+
+// In colour, a removed run is red and an added run green, restarted on
+// each line so a pager shows a multi-line run right; the marks stay.
+func TestWordDiffColoursEachLine(t *testing.T) {
+	spans := []textdiff.Span{{Kind: textdiff.Equal, Text: "Keep "}, {Kind: textdiff.Removed, Text: "old"}, {Kind: textdiff.Added, Text: "new\nline"}}
+	var plain, coloured strings.Builder
+	writeWordDiff(&plain, spans, "  ", false)
+	writeWordDiff(&coloured, spans, "  ", true)
+	if plain.String() != "  Keep [-old-]{+new\n  line+}\n" {
+		t.Errorf("plain: %q", plain.String())
+	}
+	want := "  Keep \x1b[31m[-old-]\x1b[0m\x1b[32m{+new\x1b[0m\n  \x1b[32mline+}\x1b[0m\n"
+	if coloured.String() != want {
+		t.Errorf("coloured: %q", coloured.String())
 	}
 }

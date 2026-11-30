@@ -23,7 +23,9 @@ tess create TITLE [flags]              create an issue; prints its ID
     -a, --assignee NAME
 
 tess show ID...                        full detail incl. dependencies and comments
-    --history                          add every change, oldest first (ADR-0013)
+    --history                          add every change, oldest first (ADR-0013); a text change is
+                                       shown as a word diff, [-removed-] {+added+}, and in JSON as
+                                       `diff`, a line listing (tess-yuh, 2026-11-30)
     -t, --tree                         add the issue's children and blockers, nested, and theirs
     --field F...                       print one field's raw value (one ID); agents pipe it to a file.
                                        Several fields (repeated, or F,G) print one JSON object of just
@@ -125,7 +127,7 @@ Not in v1: `stats`, `export`, `quickstart`/`prime` (agent context integration), 
 
 - **Delete:** there isn't one; issues are retired ([ADR-0010](../adr/0010-retire-instead-of-delete.md)).
 - **Config:** the prefix and any settings live in a `config` table in the database. They travel with sync as part of the snapshot.
-- **Events:** every change is logged field by field ([ADR-0013](../adr/0013-field-level-event-log.md)); `show --history` reads it.
+- **Events:** every change is logged field by field ([ADR-0013](../adr/0013-field-level-event-log.md)); `show --history` reads it. The log holds hashes for the four text fields ([ADR-0014](../adr/0014-content-addressed-text.md)), and `show` turns them back into what changed at display time: plain output marks the words, git `--word-diff` style, and JSON carries `diff`, a line listing (acceptance/README.md, "show --history"). Plain and JSON differ in grain on purpose: a person reads words, an agent reads lines. The bodies are never in the JSON, because `--append` logs the whole text each time and a history of appends would otherwise grow with the square of its length.
 
 ## Notes
 

@@ -16,6 +16,7 @@ import (
 
 	"github.com/plongitudes/tesserae/internal/ids"
 	"github.com/plongitudes/tesserae/internal/store/sqlite"
+	"github.com/plongitudes/tesserae/internal/textdiff"
 )
 
 // The types an issue reads as. They are the store's, which is where the
@@ -289,6 +290,7 @@ func (t *tracker) Get(ctx context.Context, partialID string, opts ...GetOption) 
 			if err := sqlite.LoadHistory(ctx, tx, &issue); err != nil {
 				return err
 			}
+			addDiffs(issue.History)
 		}
 		if o.tree {
 			return sqlite.LoadTree(ctx, tx, &issue)
@@ -296,6 +298,19 @@ func (t *tracker) Get(ctx context.Context, partialID string, opts ...GetOption) 
 		return nil
 	})
 	return issue, err
+}
+
+// addDiffs fills in Diff for each text event whose bodies the store found:
+// the two listed line by line, which is what the JSON carries. The bodies
+// themselves are not serialised, since --append logs the whole resulting
+// text each time and a history of appends would grow with the square of its
+// length; the listing is only the change (tess-yuh).
+func addDiffs(history []Event) {
+	for i := range history {
+		if e := &history[i]; e.OldText != nil && e.NewText != nil {
+			e.Diff = textdiff.Unified(*e.OldText, *e.NewText)
+		}
+	}
 }
 
 func (t *tracker) Update(ctx context.Context, partialID string, p Patch) (Issue, error) {

@@ -223,7 +223,7 @@ or not. F is any key of the issue object, as --json prints it.
 						if i > 0 {
 							fmt.Fprintln(w)
 						}
-						writeDetail(w, issue)
+						writeDetail(w, issue, a.colour())
 					}
 				})
 			})

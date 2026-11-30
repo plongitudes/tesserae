@@ -46,7 +46,10 @@ json stdout .history[4].attr description
 json stdout .history[4].new_value|length 64
 ! json stdout .history[4].new_value 'A long description'
 json stdout .description 'A long description'
-
+# A text event also carries diff: the two bodies listed line by line, every
+# line prefixed by a space, - or +, no headers (tess-yuh, 2026-11-30).
+json stdout .history[4].diff '"+A long description\n"'
+! stdout '"old_text"'
 # Links: blocked_by on the dependent, parent on the child (scalar).
 env TESS_NOW=2026-01-02T00:00:05Z
 capture B -- tess create 'Blocker' --json
@@ -96,3 +99,26 @@ exec tess status $A pending-review --json
 exec tess status $A held -r 'waiting on design' --json
 exec tess show $A --json
 json stdout .previous_status pending-review
+
+# Plain output marks the words that changed, git --word-diff style, and
+# never shows a hash; (empty) names an empty side.
+env TESS_NOW=2026-01-02T00:00:20Z
+capture C -- tess create 'Texts' --json
+env TESS_NOW=2026-01-02T00:00:21Z
+exec tess update $C -d 'A long description' --json
+env TESS_NOW=2026-01-02T00:00:22Z
+exec tess update $C -d 'A longer description' --json
+exec tess show $C --history --json
+json stdout .history[0].diff '"+A long description\n"'
+json stdout .history[1].diff '"-A long description\n+A longer description\n"'
+# An appended paragraph is one added run.
+env TESS_NOW=2026-01-02T00:00:23Z
+exec tess update $C -d 'Second paragraph' --append --json
+exec tess show $C --history --json
+json stdout .history[2].diff '" A longer description\n+\n+Second paragraph\n"'
+exec tess show $C --history
+stdout 'description \(empty\) → text'
+stdout '^    \{\+A long description\+\}$'
+stdout 'description text → text'
+stdout '^    A \[-long-\]\{\+longer\+\} description$'
+! stdout '[0-9a-f]{12}'

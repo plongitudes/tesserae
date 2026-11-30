@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/plongitudes/tesserae/internal/textdiff"
 	"github.com/plongitudes/tesserae/internal/tracker"
 )
 
@@ -17,7 +18,7 @@ func stamp(at time.Time) string { return at.UTC().Format(time.RFC3339) }
 // fields, its texts, and whatever of its links, comments and history are
 // loaded. With the history, the comments are shown in it, where they fall;
 // with the tree, it comes last. Empty optional values are left out.
-func writeDetail(w io.Writer, issue tracker.Issue) {
+func writeDetail(w io.Writer, issue tracker.Issue, colour bool) {
 	writeLine(w, issue)
 
 	field := func(name, value string) {
@@ -121,6 +122,13 @@ func writeDetail(w io.Writer, issue tracker.Issue) {
 			comment(comments[0], " commented")
 			comments = comments[1:]
 		}
+		if e.OldText != nil && e.NewText != nil {
+			// A text change: the sides say only whether there was text,
+			// and the words that changed are marked below (tess-yuh).
+			fmt.Fprintf(w, "  %s %s: %s %s → %s\n", stamp(e.ChangedAt), e.ChangedBy, e.Attr, textSide(*e.OldText), textSide(*e.NewText))
+			writeWordDiff(w, textdiff.Words(*e.OldText, *e.NewText), "    ", colour)
+			continue
+		}
 		fmt.Fprintf(w, "  %s %s: %s %s → %s\n", stamp(e.ChangedAt), e.ChangedBy, e.Attr, eventValue(e.OldValue), eventValue(e.NewValue))
 	}
 	for _, c := range comments {
@@ -128,8 +136,50 @@ func writeDetail(w io.Writer, issue tracker.Issue) {
 	}
 }
 
+// textSide names one side of a text change on the event line.
+func textSide(body string) string {
+	if body == "" {
+		return "(empty)"
+	}
+	return "text"
+}
+
+// writeWordDiff writes a word diff the way git --word-diff does: removed
+// runs as [-...-] and added runs as {+...+}, always, so the marks survive a
+// pipe; in colour, removed is red and added green as well. A run may span
+// lines, as it does in git; the colour is restarted on each line so a pager
+// shows it right. Every line is indented.
+func writeWordDiff(w io.Writer, spans []textdiff.Span, indent string, colour bool) {
+	var b strings.Builder
+	for _, s := range spans {
+		text, paint := s.Text, ""
+		switch s.Kind {
+		case textdiff.Removed:
+			text, paint = "[-"+text+"-]", ansiRed
+		case textdiff.Added:
+			text, paint = "{+"+text+"+}", ansiGreen
+		}
+		if !colour || paint == "" {
+			b.WriteString(text)
+			continue
+		}
+		for i, line := range strings.Split(text, "\n") {
+			if i > 0 {
+				b.WriteByte('\n')
+			}
+			if line != "" {
+				b.WriteString(paint + line + ansiReset)
+			}
+		}
+	}
+	for _, line := range strings.Split(strings.TrimRight(b.String(), "\n"), "\n") {
+		fmt.Fprintf(w, "%s%s\n", indent, line)
+	}
+}
+
 // eventValue writes one side of an event: none for an absent value, and
-// the first 12 characters of a text's content hash.
+// the first 12 characters of a text's content hash (only when the text
+// itself is missing; see writeDetail).
 func eventValue(v any) string {
 	switch x := v.(type) {
 	case nil:

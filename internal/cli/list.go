@@ -120,7 +120,7 @@ func (a *app) list(ctx context.Context, filter tracker.Filter, l layout) error {
 			a.noReadyIssues()
 			return nil
 		}
-		p := painter{colour: a.tty && os.Getenv("NO_COLOR") == ""}
+		p := painter{colour: a.colour()}
 		if filter.Blocked {
 			if p.blockers, err = tr.ActiveBlockers(ctx); err != nil {
 				return err
@@ -200,6 +200,8 @@ func grouped(ctx context.Context, tr tracker.Tracker, results []tracker.Issue) (
 const (
 	ansiReset = "\x1b[0m"
 	ansiDim   = "\x1b[2m"
+	ansiRed   = "\x1b[31m"
+	ansiGreen = "\x1b[32m"
 )
 
 // statusColours are the semantic colours of the status symbols on a
@@ -214,6 +216,10 @@ var statusColours = map[string]string{
 }
 
 // painter writes list lines, with colour or without.
+// colour says whether plain output may use colour: on a terminal, and not
+// when NO_COLOR is set (docs/design/cli.md, "Output").
+func (a *app) colour() bool { return a.tty && os.Getenv("NO_COLOR") == "" }
+
 type painter struct {
 	colour bool
 	// blockers, when set, are named after each blocked issue: its active

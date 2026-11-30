@@ -13,3 +13,4 @@ Titles stay inline (short, shown in every list). Comment bodies stay inline in t
 
 - List queries (`list`, `ready`, `blocked`) scan narrower rows and get no slower, probably faster; `show` adds one indexed lookup per text field; `search` joins to current texts (FTS5 can come later).
 - The sync ref mirrors it: `texts/<hash>` files, with issue and event files referencing hashes, so a status change doesn't re-send the description.
+- The table is write-once, so every body an event ever named is still there; `show --history` reads the two behind a text event and shows the difference (2026-11-30, tess-yuh).

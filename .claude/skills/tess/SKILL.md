@@ -35,7 +35,7 @@ tess is this repository's issue tracker. The issues are in one database that eve
 ## JSON fields
 
 - An issue: `id`, `title`, `description`, `design`, `acceptance_criteria`, `notes`, `type`, `priority` (0 is most urgent, 4 least), `status`, `status_reason`, `blocked`, `assignee`, `owner`, `labels`, `parent`, `ancestors` (nearest first), `due_at`, `created_at`, `created_by`, `updated_at`, `retired_at`.
-- `tess show` adds `links` (`blocks`, `blocked_by`, `children`, `related`, `discovered_from`, `discovered`, each a list of IDs) and `comments`; `--history` adds `history`, and `--tree` adds `tree` (nested `id`, `title`, `status`, `children`, `blocked_by`). `tess show ID --field notes` prints one field raw; `tess show ID --field title,status,notes` prints one JSON object of just those fields, which is the cheap way to read two or three.
+- `tess show` adds `links` (`blocks`, `blocked_by`, `children`, `related`, `discovered_from`, `discovered`, each a list of IDs) and `comments`; `--history` adds `history` (a text field's event carries `diff`, its change line by line), and `--tree` adds `tree` (nested `id`, `title`, `status`, `children`, `blocked_by`). `tess show ID --field notes` prints one field raw; `tess show ID --field title,status,notes` prints one JSON object of just those fields, which is the cheap way to read two or three.
 - `tess list` and `tess ready` print an array of issues. `tess status` and `tess retire` print `{"updated": [...], "newly_unblocked": [...]}`; `newly_unblocked` is what can start now.
 - An error is `{"error": {"code", "message", "hint"}}` on stderr with exit status 1. The `code` is stable, and the `hint` says what to try; for a mistyped command (`invalid_argument`) it is the command's usage line.
 

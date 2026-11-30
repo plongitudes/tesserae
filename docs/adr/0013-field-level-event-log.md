@@ -27,5 +27,5 @@ Collections log one element per event with `null` on the absent side: a label ad
 - `held` is a stored status; resuming restores the status from before the hold, read from the latest `status` event. No pre-hold field, no held flag.
 - Hold age, review age, and "status before" all come from events; there's no `StatusChangedAt` field.
 - Sync can merge conflicting edits field by field using event times instead of the issue's `updated_at`.
-- `tess show --history` shows the log, interleaved with comments.
+- `tess show --history` shows the log, interleaved with comments. A text field's event logs hashes, and `show` resolves them to a diff at display time (2026-11-30, tess-yuh); the log itself is unchanged.
 - Supersedes the earlier decision to drop the events table: the old tool's table failed because nothing read it, and this one has three readers (resume, merge, history). The sync ref's commit history isn't an audit trail: it only sees state at sync time and can't say who.

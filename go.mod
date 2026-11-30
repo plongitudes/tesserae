@@ -3,6 +3,7 @@ module github.com/plongitudes/tesserae
 go 1.27.3
 
 require (
+	github.com/aymanbagabas/go-udiff v0.4.1
 	github.com/ncruces/go-sqlite3 v0.37.0
 	github.com/oklog/ulid/v2 v2.1.2
 	github.com/rogpeppe/go-internal v1.16.0
