@@ -1,0 +1,6 @@
+Decided 2026-12-01: all-or-nothing stays; every problem reported at once by default (no --check); --dry-run added (sync's word); child-blocks-ancestor links dropped with a count; parent-blocks-child and true loops stay problems.
+- tracker.Error gained Problems []Problem (line, issue, code, message, hint). One problem is reported as itself (its code, 'line N:' message) so the single-mistake case reads as before; several are invalid_argument 'the file has N problems'.
+- readBD keeps reading past a bad line. Parent links go in before all others so a blocks link inside a hierarchy is recognised whatever the file order.
+- Dry run rolls the transaction back via a sentinel error; on a repository with no database it checks against a throwaway DB in a temp dir (withTrackerAt).
+- ImportPrefix refuses a file with problems the same way, so a fresh-repo import doesn't fail on the prefix first.
+- Plain dropped line: 'N parent/child links also had blocking links. The blocking links were dropped.' (user's wording).
