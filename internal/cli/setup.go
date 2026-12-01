@@ -30,7 +30,13 @@ const codeSetupNeeded = "setup_needed"
 var skillText []byte
 
 // agentHook is one hook tess keeps in the settings: a group under an event
-// that runs `tess hook ...`.
+// that runs `tess hook ...`. Any hook entry whose command runs that is
+// tess's, however it is wrapped (tess-gdo, 2026-12-01): two hooks running
+// the same command would sync a session twice, so setup replaces a variant
+// with the one current form, and says so, and --remove takes it out. A
+// narrower mark (an exact command, a key in the entry) was considered: the
+// first would leave a variant beside tess's own, the second is a key Claude
+// Code's settings don't define and a hand copy loses.
 type agentHook struct {
 	event   string
 	matcher string // which sessions it runs for; none means all
@@ -144,15 +150,16 @@ func objectFor(o *jsonObject, key string) (*jsonObject, error) {
 
 // installSettings puts the allow rule and the hooks into the settings and
 // reports whether anything had to change. A hook that is there but not as
-// tess writes it now, or there twice, is replaced by the one current group.
-func installSettings(settings *jsonObject) (changed bool, err error) {
+// tess writes it now, or there twice, is replaced by the one current group,
+// and replaced names it, so a wrapper someone wrote is not lost in silence.
+func installSettings(settings *jsonObject) (changed bool, replaced []string, err error) {
 	permissions, err := objectFor(settings, "permissions")
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 	allow, err := arrayIn(permissions, "allow")
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 	if !containsJSON(allow, allowRule) {
 		permissions.set("allow", append(allow, allowRule))
@@ -161,20 +168,24 @@ func installSettings(settings *jsonObject) (changed bool, err error) {
 
 	hooks, err := objectFor(settings, "hooks")
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 	for _, h := range agentHooks {
 		groups, err := arrayIn(hooks, h.event)
 		if err != nil {
-			return false, err
+			return false, nil, err
 		}
-		if h.count(groups) == 1 && containsJSON(groups, h.group()) {
+		n := h.count(groups)
+		if n == 1 && containsJSON(groups, h.group()) {
 			continue
+		}
+		if n > 0 {
+			replaced = append(replaced, fmt.Sprintf("a %s hook that ran %s", h.event, h.run))
 		}
 		hooks.set(h.event, append(h.strip(groups), h.group()))
 		changed = true
 	}
-	return changed, nil
+	return changed, replaced, nil
 }
 
 // removeSettings takes the allow rule and the hooks out of the settings and
@@ -253,6 +264,9 @@ type fileChange struct {
 	missing bool   // the file isn't there now
 	changed bool   // the file is not as this run wants it
 	content []byte // what to write when changed; nil to delete the file
+	// replaced names hooks of tess's that were there in another form and
+	// are rewritten, one per event.
+	replaced []string
 }
 
 // readFile reads a file that may not be there.
@@ -297,7 +311,7 @@ func settingsChange(root string, remove bool) (fileChange, error) {
 		if remove {
 			change.changed, err = removeSettings(settings)
 		} else {
-			change.changed, err = installSettings(settings)
+			change.changed, change.replaced, err = installSettings(settings)
 		}
 	}
 	if err != nil {
@@ -337,6 +351,7 @@ func (c fileChange) apply(root string) error {
 type setupResult struct {
 	Written   []string `json:"written"`
 	Unchanged []string `json:"unchanged"`
+	Replaced  []string `json:"replaced"` // hooks of tess's rewritten from another form
 }
 
 type removeResult struct {
@@ -377,7 +392,10 @@ It writes two files at the top of the worktree, meant to be committed:
                                  SessionEnd hooks that run ` + "`tess hook ...`" + `
 
 Everything else in settings.json is kept. Running it again changes nothing
-unless a file is missing or out of date.
+unless a file is missing or out of date. Any hook whose command runs
+` + "`tess hook ...`" + ` counts as tess's, however it is wrapped: one in another
+form, or more than one, is replaced by the one current hook, and the run
+says so; --remove takes them out.
 
 If another issue tracker is wired into Claude Code here too, by hooks, a
 skill or an MCP server, the agent may follow either one; tess does not look
@@ -405,15 +423,19 @@ or tess, so that one tracker speaks.`,
 				}
 				changes = append(changes, change)
 			}
-			changed, unchanged := []string{}, []string{}
+			changed, unchanged, replaced := []string{}, []string{}, []string{}
 			var problems []string
 			for _, c := range changes {
+				replaced = append(replaced, c.replaced...)
 				switch {
 				case !c.changed:
 					unchanged = append(unchanged, c.path)
 				case c.missing:
 					changed = append(changed, c.path)
 					problems = append(problems, c.path+" is missing")
+				case len(c.replaced) > 0:
+					changed = append(changed, c.path)
+					problems = append(problems, c.path+" is out of date: "+strings.Join(c.replaced, " and ")+" is not as tess writes it")
 				default:
 					changed = append(changed, c.path)
 					problems = append(problems, c.path+" is out of date")
@@ -427,7 +449,7 @@ or tess, so that one tracker speaks.`,
 						Hint:    "run `tess setup claude` to write what is missing or out of date",
 					}
 				}
-				return a.print(setupResult{Written: changed, Unchanged: unchanged}, func(w io.Writer) {
+				return a.print(setupResult{Written: changed, Unchanged: unchanged, Replaced: replaced}, func(w io.Writer) {
 					writePaths(w, "current", unchanged)
 				})
 			}
@@ -444,8 +466,11 @@ or tess, so that one tracker speaks.`,
 					writePaths(w, "nothing to remove", unchanged)
 				})
 			}
-			return a.print(setupResult{Written: changed, Unchanged: unchanged}, func(w io.Writer) {
+			return a.print(setupResult{Written: changed, Unchanged: unchanged, Replaced: replaced}, func(w io.Writer) {
 				writePaths(w, "written", changed)
+				for _, r := range replaced {
+					fmt.Fprintf(w, "replaced %s\n", r)
+				}
 				writePaths(w, "unchanged", unchanged)
 			})
 		}),

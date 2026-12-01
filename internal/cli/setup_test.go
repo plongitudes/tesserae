@@ -69,7 +69,7 @@ func TestSetupClaudeWritesTheSkillAndTheSettings(t *testing.T) {
 	inRepo(t, "repo")
 
 	got := setup(t)
-	want := object{"written": []any{skillFile, settingsFile}, "unchanged": []any{}}
+	want := object{"written": []any{skillFile, settingsFile}, "unchanged": []any{}, "replaced": []any{}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("setup claude printed %v, want %v", got, want)
 	}
@@ -200,7 +200,7 @@ func TestSetupClaudeAgainWritesNothing(t *testing.T) {
 	writeFile(t, settingsFile, relaid)
 
 	got := setup(t)
-	want := object{"written": []any{}, "unchanged": []any{skillFile, settingsFile}}
+	want := object{"written": []any{}, "unchanged": []any{skillFile, settingsFile}, "replaced": []any{}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("the second run printed %v, want %v", got, want)
 	}
@@ -225,7 +225,7 @@ func TestSetupClaudeCheckFailsUntilEverythingIsCurrent(t *testing.T) {
 
 	setup(t)
 	got := setup(t, "--check")
-	want := object{"written": []any{}, "unchanged": []any{skillFile, settingsFile}}
+	want := object{"written": []any{}, "unchanged": []any{skillFile, settingsFile}, "replaced": []any{}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("--check printed %v, want %v", got, want)
 	}
@@ -245,7 +245,7 @@ func TestSetupClaudeCheckFailsUntilEverythingIsCurrent(t *testing.T) {
 	}
 
 	got = setup(t)
-	want = object{"written": []any{skillFile}, "unchanged": []any{settingsFile}}
+	want = object{"written": []any{skillFile}, "unchanged": []any{settingsFile}, "replaced": []any{}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("setup after an edit printed %v, want %v", got, want)
 	}
@@ -271,8 +271,15 @@ func TestSetupClaudeReplacesAnOutOfDateOrDoubledHook(t *testing.T) {
   }
 }
 `)
-	wantError(t, tess(t, "setup", "claude", "--check", "--json"), "setup_needed")
-	setup(t)
+	e := wantError(t, tess(t, "setup", "claude", "--check", "--json"), "setup_needed")
+	if msg, _ := e["message"].(string); !strings.Contains(msg, "a SessionStart hook that ran tess hook session-start") {
+		t.Errorf("--check doesn't name the hook it would replace: %q", msg)
+	}
+	got := ok[object](t, "setup", "claude")
+	wantReplaced := []any{"a SessionStart hook that ran tess hook session-start", "a SessionEnd hook that ran tess hook session-end"}
+	if !reflect.DeepEqual(got["replaced"], wantReplaced) {
+		t.Errorf("replaced is %v, want %v", got["replaced"], wantReplaced)
+	}
 
 	s := settings(t)
 	wantStart := []string{"echo mine", "command -v tess >/dev/null 2>&1 && tess hook session-start || true"}

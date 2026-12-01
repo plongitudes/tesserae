@@ -36,6 +36,18 @@ cmp .claude/skills/tess/SKILL.md before.md
 # --check: exit 0 when installed and current.
 exec tess setup claude --check
 
+# A hook that runs `tess hook ...` is tess's however it is wrapped: a variant
+# is replaced by the current form, and the run says so (tess-gdo, 2026-12-01).
+exec tess setup claude --json
+json stdout .replaced []
+cp wrapped.json .claude/settings.json
+! exec tess setup claude --check
+stderr 'a SessionStart hook that ran tess hook session-start is not as tess writes it'
+exec tess setup claude
+stdout '^replaced a SessionStart hook that ran tess hook session-start$'
+! grep 'tee' .claude/settings.json
+exec tess setup claude --check
+
 # --remove takes out only what tess added.
 exec tess setup claude --remove --json
 ! exists .claude/skills/tess/SKILL.md
@@ -49,3 +61,5 @@ json .claude/settings.json .env.KEEP_ME yes
   "permissions": { "allow": ["Bash(npm test)"] },
   "env": { "KEEP_ME": "yes" }
 }
+-- wrapped.json --
+{"permissions":{"allow":["Bash(npm test)","Bash(tess *)"]},"env":{"KEEP_ME":"yes"},"hooks":{"SessionStart":[{"matcher":"startup|resume|compact","hooks":[{"type":"command","command":"tess hook session-start | tee -a /tmp/hooks.log"}]}],"SessionEnd":[{"hooks":[{"type":"command","command":"command -v tess >/dev/null 2>&1 && tess hook session-end || true"}]}]}}
