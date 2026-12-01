@@ -155,7 +155,9 @@ func unreachable(remote, stderr string) error {
 		return &tracker.Error{Code: CodeHostUnresolved,
 			Message: fmt.Sprintf("can't reach the remote %s: %s", remote, why),
 			Hint:    "check the host name in the remote's URL (`git remote -v`) and that DNS works"}
-	case has("connection refused", "could not connect to server"):
+	// libcurl spells the same failure "Couldn't connect to server" when the
+	// connect fails without an errno it names (seen on macOS, 2026-12-01).
+	case has("connection refused", "could not connect to server", "couldn't connect to server"):
 		return &tracker.Error{Code: CodeConnectionRefused,
 			Message: fmt.Sprintf("can't reach the remote %s: %s", remote, why),
 			Hint:    "the host is up but nothing answers on that port; check the URL's port and the server"}

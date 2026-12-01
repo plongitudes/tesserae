@@ -251,6 +251,7 @@ func TestUnreachableIsClassifiedFromGitsReason(t *testing.T) {
 		{"ssh: Could not resolve hostname github.com: nodename nor servname provided, or not known", CodeHostUnresolved},
 		{"fatal: unable to access 'http://127.0.0.1:1/x': Failed to connect to 127.0.0.1 port 1: Connection refused", CodeConnectionRefused},
 		{"ssh: connect to host github.com port 22: Connection refused", CodeConnectionRefused},
+		{"fatal: unable to access 'http://127.0.0.1:1/x/': Failed to connect to 127.0.0.1 port 1 after 0 ms: Couldn't connect to server", CodeConnectionRefused},
 		{"ssh: connect to host github.com port 22: Operation timed out", CodeConnectionTimedOut},
 		{"fatal: unable to access 'https://x/': Failed to connect to x port 443 after 75003 ms: Connection timed out", CodeConnectionTimedOut},
 		{"ssh: connect to host github.com port 22: Network is unreachable", CodeNetworkUnreachable},
