@@ -73,6 +73,12 @@ func withTracker(ctx context.Context, fn func(tr tracker.Tracker) error) error {
 	if err != nil {
 		return err
 	}
+	return withTrackerAt(ctx, path, fn)
+}
+
+// withTrackerAt is withTracker on the database at path: the repository's,
+// or a throwaway one an import's dry run checks a file against.
+func withTrackerAt(ctx context.Context, path string, fn func(tr tracker.Tracker) error) error {
 	now, err := clock()
 	if err != nil {
 		return err

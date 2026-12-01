@@ -56,6 +56,20 @@ type Error struct {
 	Code    string
 	Message string
 	Hint    string
+	// Problems, on an import's refusal, is everything wrong with the file,
+	// by line (tess-sud, 2026-12-01).
+	Problems []Problem
+}
+
+// Problem is one thing wrong with one record of an import: the line it is
+// on, the issue it is about when the record has an ID, and a refusal's code
+// and message.
+type Problem struct {
+	Line    int    `json:"line"`
+	Issue   string `json:"issue,omitempty"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Hint    string `json:"hint,omitempty"`
 }
 
 func (e *Error) Error() string { return e.Message }
@@ -176,7 +190,7 @@ type Tracker interface {
 	ActiveBlockers(ctx context.Context) (map[string][]string, error)
 	// Import adds the issues of an old bd issues.jsonl, keeping their IDs
 	// and skipping any that are already here, all of them or none.
-	Import(ctx context.Context, r io.Reader) (ImportResult, error)
+	Import(ctx context.Context, r io.Reader, dryRun bool) (ImportResult, error)
 }
 
 type tracker struct {

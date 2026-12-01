@@ -142,9 +142,10 @@ type envelope struct {
 }
 
 type errorBody struct {
-	Code    string  `json:"code"`
-	Message string  `json:"message"`
-	Hint    *string `json:"hint"`
+	Code     string            `json:"code"`
+	Message  string            `json:"message"`
+	Hint     *string           `json:"hint"`
+	Problems []tracker.Problem `json:"problems,omitempty"` // an import's, by line
 }
 
 // printError writes err to stderr: the envelope with --json, and otherwise
@@ -167,7 +168,7 @@ func (a *app) printError(err error, cmd *cobra.Command, asJSON bool) {
 	}
 	switch {
 	case asJSON:
-		body := errorBody{Code: refusal.Code, Message: refusal.Message}
+		body := errorBody{Code: refusal.Code, Message: refusal.Message, Problems: refusal.Problems}
 		if refusal.Hint != "" {
 			body.Hint = &refusal.Hint
 		}
@@ -177,6 +178,17 @@ func (a *app) printError(err error, cmd *cobra.Command, asJSON bool) {
 			refusal.Message, strings.Join(lines, "\n   or: "), cmd.CommandPath())
 	default:
 		fmt.Fprintf(a.stderr, "error: %s\n", refusal.Message)
+		// An import lists what is wrong, one line each, between the error
+		// and the hint; a single problem is already the message.
+		if len(refusal.Problems) > 1 {
+			for _, p := range refusal.Problems {
+				where := fmt.Sprintf("line %d", p.Line)
+				if p.Issue != "" {
+					where += " " + p.Issue
+				}
+				fmt.Fprintf(a.stderr, "  %s: %s\n", where, p.Message)
+			}
+		}
 		if refusal.Hint != "" {
 			fmt.Fprintf(a.stderr, "hint: %s\n", refusal.Hint)
 		}
@@ -191,7 +203,7 @@ func (a *app) printError(err error, cmd *cobra.Command, asJSON bool) {
 func classify(err error) (refusal *tracker.Error, commandLine bool) {
 	if errors.As(err, &refusal) {
 		// A copy: the caller may fill in the hint.
-		return &tracker.Error{Code: refusal.Code, Message: refusal.Message, Hint: refusal.Hint}, false
+		return &tracker.Error{Code: refusal.Code, Message: refusal.Message, Hint: refusal.Hint, Problems: refusal.Problems}, false
 	}
 	var f *failure
 	if errors.As(err, &f) {

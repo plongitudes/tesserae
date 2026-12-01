@@ -112,7 +112,9 @@ func wantError(t *testing.T, r result, code string) map[string]any {
 	if msg, _ := e["message"].(string); msg == "" {
 		t.Errorf("no message in %s", r.stderr)
 	}
-	if _, ok := e["hint"]; !ok || len(e) != 3 {
+	// An import's refusal also lists its problems.
+	_, problems := e["problems"]
+	if _, ok := e["hint"]; !ok || len(e) != 3 && !(problems && len(e) == 4) {
 		t.Errorf("envelope keys are not code, message, hint: %s", r.stderr)
 	}
 	return e

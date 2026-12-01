@@ -23,7 +23,7 @@ func TestImportReadsTheFileAndPrintsTheCounts(t *testing.T) {
 	inInitialisedRepo(t)
 	writeFile(t, "old.jsonl", oldIssues)
 
-	if got, want := ok[object](t, "import", "old.jsonl"), (object{"imported": 2.0, "skipped": 0.0, "initialized": false}); !reflect.DeepEqual(got, want) {
+	if got, want := ok[object](t, "import", "old.jsonl"), (object{"imported": 2.0, "skipped": 0.0, "dropped_links": 0.0, "initialized": false, "dry_run": false}); !reflect.DeepEqual(got, want) {
 		t.Errorf("import printed %v, want %v", got, want)
 	}
 	child := ok[object](t, "show", "bd-a1.1")

@@ -2,6 +2,7 @@ package tracker_test
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -12,7 +13,7 @@ import (
 // importLines imports bd JSONL given as one record per argument.
 func (f *fixture) importLines(lines ...string) (tracker.ImportResult, error) {
 	f.t.Helper()
-	return f.tr.Import(f.ctx, strings.NewReader(strings.Join(lines, "\n")+"\n"))
+	return f.tr.Import(f.ctx, strings.NewReader(strings.Join(lines, "\n")+"\n"), false)
 }
 
 func (f *fixture) mustImport(lines ...string) tracker.ImportResult {
@@ -323,8 +324,6 @@ func TestImportIsAllOrNothing(t *testing.T) {
 	}{
 		{"two issues blocking each other", tracker.CodeCycle, []string{
 			bd("bd-ok", ``), bd("bd-x", deps(dep("bd-y", "blocks"))), bd("bd-y", deps(dep("bd-x", "blocks")))}},
-		{"a child that blocks its parent's blocker", tracker.CodeCycle, []string{
-			bd("bd-ok", ``), bd("bd-p", deps(dep("bd-c", "blocks"))), bd("bd-c", deps(dep("bd-p", "parent-child")))}},
 		{"a loop closed through an issue already here", tracker.CodeCycle, []string{
 			bd("bd-ok", deps(dep("bd-old", "blocks"))), bd("bd-old", deps(dep("bd-ok", "blocks"))),
 			bd("bd-z", deps(dep("bd-ok", "blocks"), dep("bd-z", "blocks")))}},
@@ -358,24 +357,84 @@ func TestImportIsAllOrNothing(t *testing.T) {
 	}
 }
 
-// Old bd data often has children blocking their epic (ADR-0016); import
-// says why that is refused in the same words link does.
-func TestImportRefusesBlocksWithinAHierarchyInHierarchyTerms(t *testing.T) {
+// Old bd data often has children blocking their epic, which ADR-0016
+// refuses: a parent already waits on its open children. Import drops such a
+// link and counts it, whichever order the file has the two links in, and
+// however deep the child is (tess-sud). The other direction, a parent that
+// blocks its child, is still refused in hierarchy terms.
+func TestImportDropsAChildBlockingItsAncestor(t *testing.T) {
 	epic := bd("bd-epic", deps(dep("bd-child", "blocks")))
 	child := bd("bd-child", deps(dep("bd-epic", "parent-child")))
 	for _, lines := range [][]string{{epic, child}, {child, epic}} {
 		f := newFixture(t)
-		_, err := f.importLines(lines...)
-		// Whichever of the two links comes second is the one refused.
-		wantRefusalSaying(t, err, tracker.CodeCycle,
-			"bd-child", "bd-epic", "a parent's open children already hold it", "dependency loop")
-		wantStrings(t, "issues after a refused import", f.list(tracker.Filter{All: true}))
+		res := f.mustImport(lines...)
+		if res.Imported != 2 || res.DroppedLinks != 1 {
+			t.Errorf("import of %v: %+v", lines, res)
+		}
+		wantStrings(t, "what blocks the epic", f.get("bd-epic").Links.BlockedBy)
+		wantStrings(t, "the epic's children", f.get("bd-epic").Links.Children, "bd-child")
 	}
 
 	f := newFixture(t)
+	res := f.mustImport(bd("bd-top", deps(dep("bd-grand", "blocks"))), bd("bd-mid", deps(dep("bd-top", "parent-child"))),
+		bd("bd-grand", deps(dep("bd-mid", "parent-child"))))
+	if res.DroppedLinks != 1 {
+		t.Errorf("a grandchild blocking its grandparent: %+v", res)
+	}
+
+	f = newFixture(t)
 	_, err := f.importLines(bd("bd-epic", ``), bd("bd-child", deps(dep("bd-epic", "parent-child"), dep("bd-epic", "blocks"))))
 	wantRefusalSaying(t, err, tracker.CodeCycle,
 		"bd-epic is an ancestor of bd-child", "so bd-child could never start", "dependency loop")
+}
+
+// A file with several problems is refused once, with all of them listed in
+// file order, so one run finds them all; one problem is reported as itself.
+func TestImportReportsEveryProblemAtOnce(t *testing.T) {
+	f := newFixture(t)
+	_, err := f.importLines(
+		bd("bd-ok", ``),
+		`{"id":`,
+		`{"id":"bd-notitle","priority":2}`,
+		bd("bd-p", ``),
+		bd("bd-dangling", deps(dep("bd-missing", "blocks"))),
+		bd("bd-twoparents", deps(dep("bd-ok", "parent-child"), dep("bd-p", "parent-child"))),
+		bd("bd-x", deps(dep("bd-y", "blocks"))), bd("bd-y", deps(dep("bd-x", "blocks"))),
+	)
+	wantCode(t, err, tracker.CodeInvalidArgument)
+	var refusal *tracker.Error
+	if !errors.As(err, &refusal) {
+		t.Fatalf("error %v is not a refusal", err)
+	}
+	if refusal.Message != "the file has 5 problems" {
+		t.Errorf("message %q", refusal.Message)
+	}
+	var got []string
+	for _, p := range refusal.Problems {
+		got = append(got, fmt.Sprintf("%d %s %s", p.Line, p.Issue, p.Code))
+	}
+	wantStrings(t, "problems", got,
+		"2  invalid_argument", "3 bd-notitle invalid_argument", "5 bd-dangling invalid_argument",
+		"6 bd-twoparents has_parent", "8 bd-y cycle")
+	wantStrings(t, "issues after a refused import", f.list(tracker.Filter{All: true}))
+
+	_, err = f.importLines(bd("bd-ok", ``), `{"id":"bd-x","title":"X","priority":7}`)
+	wantRefusalSaying(t, err, tracker.CodeInvalidArgument, "line 2: bd-x has priority 7")
+	if errors.As(err, &refusal) && len(refusal.Problems) != 1 {
+		t.Errorf("one problem is listed as %v", refusal.Problems)
+	}
+}
+
+func TestImportDryRunKeepsNothing(t *testing.T) {
+	f := newFixture(t)
+	res, err := f.tr.Import(f.ctx, strings.NewReader(bd("bd-a", deps(dep("bd-b", "blocks")))+"\n"+bd("bd-b", deps(dep("bd-a", "parent-child")))+"\n"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Imported != 2 || res.DroppedLinks != 1 {
+		t.Errorf("dry run reported %+v", res)
+	}
+	wantStrings(t, "issues after a dry run", f.list(tracker.Filter{All: true}))
 }
 
 func wantRefusalSaying(t *testing.T, err error, code string, parts ...string) {

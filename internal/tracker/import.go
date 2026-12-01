@@ -16,11 +16,14 @@ import (
 	"github.com/plongitudes/tesserae/internal/store/sqlite"
 )
 
-// ImportResult counts what an import did: the issues it added, and the
-// records it left out because an issue with that ID was already there.
+// ImportResult counts what an import did: the issues it added, the records
+// it left out because an issue with that ID was already there, and the
+// blocks links it dropped because they ran from a child to its own ancestor
+// (ADR-0016; tess-sud, 2026-12-01).
 type ImportResult struct {
-	Imported int `json:"imported"`
-	Skipped  int `json:"skipped"`
+	Imported     int `json:"imported"`
+	Skipped      int `json:"skipped"`
+	DroppedLinks int `json:"dropped_links"`
 }
 
 // ImportPrefix is the prefix a database created for an import should have
@@ -30,9 +33,14 @@ type ImportResult struct {
 // start an ID, are invalid_argument with the hint to choose one.
 func ImportPrefix(r io.Reader) (string, error) {
 	const hint = "choose one with --prefix, e.g. `tess import PATH --prefix proj`"
-	records, err := readBD(r)
+	records, problems, err := readBD(r)
 	if err != nil {
 		return "", err
+	}
+	if len(problems) > 0 {
+		// The file is refused as the import would refuse it, every
+		// problem listed, rather than failing on the prefix first.
+		return "", importRefused(problems)
 	}
 	if len(records) == 0 {
 		return "", invalid("the file has no issues to take a prefix from", hint)
@@ -88,6 +96,8 @@ type bdIssue struct {
 	Labels             []string       `json:"labels"`
 	Dependencies       []bdDependency `json:"dependencies"`
 	Comments           []bdComment    `json:"comments"`
+
+	line int // of the file, for reporting a problem with the record
 }
 
 // bdDependency is a link as the old tool held it: on the issue that depends,
@@ -105,11 +115,16 @@ type bdComment struct {
 
 // Import adds the issues of an old bd issues.jsonl, keeping their IDs. A
 // record whose ID is already here is skipped whole, links included; nothing
-// is ever overwritten. It is all or nothing: any error, a cycle among them,
-// leaves the tracker as it was. Like creation, it logs no events: an imported
-// issue's history starts here.
-func (t *tracker) Import(ctx context.Context, r io.Reader) (ImportResult, error) {
-	records, err := readBD(r)
+// is ever overwritten. It is all or nothing: a file with a problem anywhere
+// (a record an issue can't be made from, a link to nowhere, a loop, a
+// second parent) leaves the tracker as it was, and the refusal lists every
+// problem in the file, so one run finds them all (tess-sud). A blocks link
+// from an issue to its own ancestor is not a problem but is dropped and
+// counted: a parent already waits on its open children (ADR-0016), and old
+// files have these by the dozen. dryRun does everything but keep it. Like
+// creation, it logs no events: an imported issue's history starts here.
+func (t *tracker) Import(ctx context.Context, r io.Reader, dryRun bool) (ImportResult, error) {
+	records, problems, err := readBD(r)
 	if err != nil {
 		return ImportResult{}, err
 	}
@@ -117,6 +132,7 @@ func (t *tracker) Import(ctx context.Context, r io.Reader) (ImportResult, error)
 	var result ImportResult
 	err = t.store.Write(ctx, func(tx *sql.Tx) error {
 		result = ImportResult{}
+		problems := slices.Clone(problems)
 		var added []bdIssue
 		for _, rec := range records {
 			// This also catches an ID that the file itself holds twice: the
@@ -136,45 +152,92 @@ func (t *tracker) Import(ctx context.Context, r io.Reader) (ImportResult, error)
 			result.Imported++
 		}
 		// Links go in once every issue is there, since a record can depend on
-		// one further down the file.
-		for _, rec := range added {
-			for _, dep := range rec.Dependencies {
-				if err := importLink(ctx, tx, rec.ID, dep); err != nil {
-					return err
+		// one further down the file; and parents go in before the rest, so
+		// a blocks link inside a hierarchy is seen as such whatever order
+		// the file has them in.
+		for _, parents := range []bool{true, false} {
+			for _, rec := range added {
+				for _, dep := range rec.Dependencies {
+					if (dep.Type == "parent-child") != parents {
+						continue
+					}
+					problem, dropped, err := importLink(ctx, tx, rec, dep)
+					if err != nil {
+						return err
+					}
+					if dropped {
+						result.DroppedLinks++
+					}
+					if problem != nil {
+						problems = append(problems, *problem)
+					}
 				}
 			}
 		}
+		if len(problems) > 0 {
+			return importRefused(problems)
+		}
+		if dryRun {
+			return errDryRun
+		}
 		return nil
 	})
+	if errors.Is(err, errDryRun) {
+		err = nil
+	}
 	if err != nil {
 		return ImportResult{}, err
 	}
 	return result, nil
 }
 
+// errDryRun rolls a dry run's transaction back; it is not an error.
+var errDryRun = errors.New("dry run")
+
+// importRefused is the refusal for a file with problems: one problem is
+// reported as itself, so a single mistake reads as it always did; several
+// are counted, and all of them are listed either way, in file order.
+func importRefused(problems []Problem) error {
+	slices.SortStableFunc(problems, func(a, b Problem) int { return a.Line - b.Line })
+	if len(problems) == 1 {
+		p := problems[0]
+		return &Error{Code: p.Code, Message: fmt.Sprintf("line %d: %s", p.Line, p.Message), Hint: p.Hint, Problems: problems}
+	}
+	return &Error{
+		Code:     CodeInvalidArgument,
+		Message:  fmt.Sprintf("the file has %d problems", len(problems)),
+		Hint:     "fix them in the file and run the import again; nothing was imported",
+		Problems: problems,
+	}
+}
+
 // readBD parses the file, one JSON object per line of any length, and checks
-// each record for what an issue can't be without.
-func readBD(r io.Reader) ([]bdIssue, error) {
+// each record for what an issue can't be without. A line that fails is a
+// problem, and the reading goes on, so every bad line is found in one run.
+func readBD(r io.Reader) ([]bdIssue, []Problem, error) {
 	var records []bdIssue
+	var problems []Problem
 	in := bufio.NewReader(r)
 	for line := 1; ; line++ {
 		raw, readErr := in.ReadBytes('\n')
 		if readErr != nil && !errors.Is(readErr, io.EOF) {
-			return nil, fmt.Errorf("read the import: %w", readErr)
+			return nil, nil, fmt.Errorf("read the import: %w", readErr)
 		}
 		if raw = bytes.TrimSpace(raw); len(raw) > 0 {
 			var rec bdIssue
 			if err := json.Unmarshal(raw, &rec); err != nil {
-				return nil, invalid(fmt.Sprintf("line %d is not a bd issue: %v", line, err),
-					"import takes bd's issues.jsonl: one JSON object per line")
+				problems = append(problems, Problem{Line: line, Code: CodeInvalidArgument,
+					Message: fmt.Sprintf("not a bd issue: %v", err),
+					Hint:    "import takes bd's issues.jsonl: one JSON object per line"})
+			} else if err := checkBD(rec); err != nil {
+				problems = append(problems, Problem{Line: line, Issue: rec.ID, Code: CodeInvalidArgument, Message: err.Error()})
+			} else {
+				rec.line = line
+				records = append(records, rec)
 			}
-			if err := checkBD(rec); err != nil {
-				return nil, invalid(fmt.Sprintf("line %d: %v", line, err), "")
-			}
-			records = append(records, rec)
 		}
 		if readErr != nil {
-			return records, nil
+			return records, problems, nil
 		}
 	}
 }
@@ -310,12 +373,14 @@ func importStatus(rec bdIssue) (status, reason string) {
 	return "held", "imported from bd status " + rec.Status
 }
 
-// importLink writes one of a record's dependencies as a link, held to the
-// rules Link holds one to (admitLink): one parent, no loops. A link that is
-// already there (the old file can say `related` from both ends, or map two
-// types onto one) is left alone.
-func importLink(ctx context.Context, tx *sql.Tx, id string, dep bdDependency) error {
-	target := dep.DependsOnID
+// importLink writes one of a record's dependencies as a link, mapping the
+// old type onto one of the four. A link that is already there (the old file
+// can say `related` from both ends, or map two types onto one) is left
+// alone. A link to an issue that is nowhere, a loop, or a second parent is
+// a problem for the caller to collect, not an error; a blocks link from an
+// issue to its own ancestor is dropped, and reported as such.
+func importLink(ctx context.Context, tx *sql.Tx, rec bdIssue, dep bdDependency) (problem *Problem, dropped bool, err error) {
+	id, target := rec.ID, dep.DependsOnID
 	var link Link
 	switch dep.Type {
 	case "blocks":
@@ -327,21 +392,39 @@ func importLink(ctx context.Context, tx *sql.Tx, id string, dep bdDependency) er
 	default: // related, duplicates, supersedes, and the rest of the old types
 		link = Link{From: id, Type: sqlite.LinkRelated, To: target}
 	}
+	refused := func(code, message, hint string) (*Problem, bool, error) {
+		return &Problem{Line: rec.line, Issue: id, Code: code, Message: message, Hint: hint}, false, nil
+	}
 	if exists, err := sqlite.IssueExists(ctx, tx, target); err != nil {
-		return err
+		return nil, false, err
 	} else if !exists {
-		return invalid(
+		return refused(CodeInvalidArgument,
 			fmt.Sprintf("%s has a %s link to %q, which is neither in the file nor in the tracker", id, dep.Type, target),
 			"take the dependency out of that record, or import the issue it names first")
 	}
+	if link.Type == sqlite.LinkBlocks && link.From != link.To {
+		// The blocker is below the issue it would block: a child blocking
+		// its epic, which the parent's open children already do (ADR-0016).
+		depth, err := sqlite.AncestorDepth(ctx, tx, link.To, link.From)
+		if err != nil {
+			return nil, false, err
+		}
+		if depth > 0 {
+			return nil, true, nil
+		}
+	}
 	_, ok, err := admitLink(ctx, tx, link)
 	var refusal *Error
-	if errors.As(err, &refusal) && refusal.Code == CodeHasParent {
-		// The issue is new, so its other parent is also from the file.
-		refusal.Hint = "an issue has one parent; take one parent-child dependency out of that record"
+	if errors.As(err, &refusal) {
+		hint := refusal.Hint
+		if refusal.Code == CodeHasParent {
+			// The issue is new, so its other parent is also from the file.
+			hint = "an issue has one parent; take one parent-child dependency out of that record"
+		}
+		return refused(refusal.Code, refusal.Message, hint)
 	}
 	if err != nil || ok {
-		return err
+		return nil, false, err
 	}
-	return sqlite.InsertLinkUnlogged(ctx, tx, link)
+	return nil, false, sqlite.InsertLinkUnlogged(ctx, tx, link)
 }

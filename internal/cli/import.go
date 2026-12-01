@@ -18,27 +18,34 @@ import (
 type importResult struct {
 	tracker.ImportResult
 	Initialized bool `json:"initialized"`
+	DryRun      bool `json:"dry_run"`
 }
 
 func (a *app) importCommand() *cobra.Command {
 	var prefix string
+	var dryRun bool
 	cmd := &cobra.Command{
-		Use:   "import PATH [--prefix PREFIX]",
+		Use:   "import PATH [--prefix PREFIX] [--dry-run]",
 		Short: "Bring in the issues of an old bd issues.jsonl, keeping their IDs",
 		Long: `Bring in the issues of an old bd issues.jsonl, keeping their IDs.
 
 PATH is the file, or a directory holding it: a repository with a .beads
 directory, or that directory itself. Statuses and link types are mapped to the ones tess has; comments, labels and
-timestamps are carried over. Either the whole file is imported or none of it.
-An issue whose ID is already here is skipped, so importing a file again adds
-only what is new.
+timestamps are carried over. Either the whole file is imported or none of it:
+a file with problems is refused with every problem listed, by line, so one
+run finds them all. An issue whose ID is already here is skipped, so
+importing a file again adds only what is new. A blocks link from an issue to
+its own parent or ancestor is dropped and counted, since a parent already
+waits on its open children. --dry-run does everything but keep it, and says
+what would happen.
 
 A repository with no database yet gets one first, so moving over from bd is
 one command. Its prefix is --prefix, or else the one prefix every imported
 ID starts with, lowercased; the imported IDs keep their case.`,
 		Example: `  tess import .                 # this repository's .beads/issues.jsonl
   tess import .beads/issues.jsonl --prefix proj
-  tess import ../old-checkout --json`,
+  tess import ../old-checkout --json
+  tess import old.jsonl --dry-run    # would it go in, and how much?`,
 		Args: cobra.ExactArgs(1),
 		RunE: action(func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
@@ -58,25 +65,49 @@ ID starts with, lowercased; the imported IDs keep their case.`,
 					fmt.Sprintf("can't read %s: %v", file, errors.Unwrap(err)),
 					"import takes bd's issues.jsonl, or a directory holding .beads/issues.jsonl")
 			}
-			initialised, err := initialiseForImport(cmd, path, data, &prefix)
-			if err != nil {
-				return err
-			}
-			return withTracker(ctx, func(tr tracker.Tracker) error {
-				result, err := tr.Import(ctx, bytes.NewReader(data))
+			var initialised bool
+			if !dryRun {
+				if initialised, err = initialiseForImport(cmd, path, data, &prefix); err != nil {
+					return err
+				}
+			} else if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+				// A dry run creates nothing: on a repository with no database
+				// it checks the file against an empty, throwaway one.
+				scratch, err := os.MkdirTemp("", "tess-import-")
 				if err != nil {
 					return err
 				}
-				return a.print(importResult{ImportResult: result, Initialized: initialised}, func(w io.Writer) {
+				defer os.RemoveAll(scratch)
+				path = filepath.Join(scratch, "tess.db")
+				if err := tracker.Init(ctx, path, "dryrun"); err != nil {
+					return err
+				}
+			}
+			return withTrackerAt(ctx, path, func(tr tracker.Tracker) error {
+				result, err := tr.Import(ctx, bytes.NewReader(data), dryRun)
+				if err != nil {
+					return err
+				}
+				return a.print(importResult{ImportResult: result, Initialized: initialised, DryRun: dryRun}, func(w io.Writer) {
 					if initialised {
 						fmt.Fprintln(w, initialisedLine(path, prefix))
 					}
-					fmt.Fprintf(w, "imported %d, skipped %d\n", result.Imported, result.Skipped)
+					verb := "imported %d, skipped %d\n"
+					if dryRun {
+						verb = "would import %d, skip %d\n"
+					}
+					fmt.Fprintf(w, verb, result.Imported, result.Skipped)
+					if n := result.DroppedLinks; n == 1 {
+						fmt.Fprintln(w, "1 parent/child link also had a blocking link. The blocking link was dropped.")
+					} else if n > 1 {
+						fmt.Fprintf(w, "%d parent/child links also had blocking links. The blocking links were dropped.\n", n)
+					}
 				})
 			})
 		}),
 	}
 	cmd.Flags().StringVar(&prefix, "prefix", "", "the `PREFIX` new issue IDs start with, when the import creates the database (default: the prefix the imported IDs share)")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "check the file and say what would happen, keeping nothing")
 	return cmd
 }
 

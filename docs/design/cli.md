@@ -73,7 +73,9 @@ tess unlink A blocks --all             every link where A blocks something; each
                                        remove is a success with no lines
 
 tess comment ID TEXT                   or "-" to read stdin
-tess import PATH [--prefix P]          old bd issues.jsonl, or a directory holding .beads/issues.jsonl
+tess import PATH [--prefix P]          old bd issues.jsonl, or a directory holding .beads/issues.jsonl;
+    [--dry-run]                        all or nothing, every problem reported at once; a child blocking
+                                       its own ancestor is dropped and counted (tess-sud, 2026-12-01)
                                        (or issues.jsonl); with no database yet, creates one
                                        first, with --prefix or else the one prefix the IDs share
                                        (lowercased); IDs with no one prefix need --prefix

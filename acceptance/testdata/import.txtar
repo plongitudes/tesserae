@@ -73,11 +73,47 @@ json stdout .skipped 7
 exec tess show bd-b2 --json
 json stdout .title 'Changed locally'
 
-# All-or-nothing: a cycle anywhere imports nothing.
+# All-or-nothing: a cycle anywhere imports nothing. One problem is reported
+# as itself.
 ! exec tess import cycle.jsonl --json
 json stderr .error.code cycle
+json stderr .error.problems|length 1
 ! exec tess show bd-x1 --json
 json stderr .error.code not_found
+
+# A file with several problems is refused once with all of them listed, by
+# line, so one run finds them all (tess-sud, 2026-12-01).
+! exec tess import problems.jsonl --json
+json stderr .error.code invalid_argument
+json stderr .error.message 'the file has 3 problems'
+json stderr .error.problems|length 3
+json stderr .error.problems[0].line 2
+json stderr .error.problems[1].issue bd-q2
+json stderr .error.problems[2].code has_parent
+! exec tess import problems.jsonl
+stderr '^error: the file has 3 problems$'
+stderr '^  line 2: not a bd issue'
+stderr '^  line 3 bd-q2: bd-q2 has a blocks link to "bd-nowhere"'
+stderr '^hint: fix them in the file'
+! exec tess show bd-q1 --json
+
+# A child blocking its own epic is dropped and counted, not refused: the
+# parent already waits on its open children (ADR-0016).
+exec tess import childblocks.jsonl
+stdout '^imported 2, skipped 0$'
+stdout '^1 parent/child link also had a blocking link. The blocking link was dropped.$'
+exec tess show bd-ce --json
+json stdout .links.blocked_by '[]'
+json stdout .links.children '["bd-cc"]'
+
+# --dry-run says what would happen and keeps nothing.
+exec tess import dry.jsonl --dry-run --json
+json stdout .dry_run true
+json stdout .imported 1
+json stdout .skipped 0
+! exec tess show bd-dry --json
+exec tess import dry.jsonl --dry-run
+stdout '^would import 1, skip 0$'
 
 # New issues still use the repo prefix.
 capture N -- tess create 'New after import' --json
@@ -119,6 +155,15 @@ exec tess doctor --json
 json stdout .[3].detail sr
 exec tess show SR-014 --json
 json stdout .id SR-014
+
+# A dry run on a repository with no database creates none.
+cd $WORK
+exec git init -q dry
+cd dry
+exec tess import $WORK/old.jsonl --dry-run --json
+json stdout .imported 7
+json stdout .initialized false
+! exists .git/tess.db
 
 # IDs with no one prefix: refused with a hint to choose, nothing created.
 cd $WORK
@@ -166,3 +211,13 @@ json stderr .error.code invalid_argument
 -- cycle.jsonl --
 {"id":"bd-x1","title":"X","status":"open","priority":2,"issue_type":"task","created_at":"2025-06-01T10:00:00Z","updated_at":"2025-06-01T10:00:00Z","dependencies":[{"issue_id":"bd-x1","depends_on_id":"bd-x2","type":"blocks"}]}
 {"id":"bd-x2","title":"Y","status":"open","priority":2,"issue_type":"task","created_at":"2025-06-01T10:00:00Z","updated_at":"2025-06-01T10:00:00Z","dependencies":[{"issue_id":"bd-x2","depends_on_id":"bd-x1","type":"blocks"}]}
+-- problems.jsonl --
+{"id":"bd-q1","title":"Fine","status":"open","priority":2,"issue_type":"task","created_at":"2025-06-01T10:00:00Z","updated_at":"2025-06-01T10:00:00Z"}
+{"id":
+{"id":"bd-q2","title":"Dangling","status":"open","priority":2,"issue_type":"task","created_at":"2025-06-01T10:00:00Z","updated_at":"2025-06-01T10:00:00Z","dependencies":[{"issue_id":"bd-q2","depends_on_id":"bd-nowhere","type":"blocks"}]}
+{"id":"bd-q3","title":"Two parents","status":"open","priority":2,"issue_type":"task","created_at":"2025-06-01T10:00:00Z","updated_at":"2025-06-01T10:00:00Z","dependencies":[{"issue_id":"bd-q3","depends_on_id":"bd-q1","type":"parent-child"},{"issue_id":"bd-q3","depends_on_id":"bd-q2","type":"parent-child"}]}
+-- childblocks.jsonl --
+{"id":"bd-ce","title":"Epic","status":"open","priority":2,"issue_type":"epic","created_at":"2025-06-01T10:00:00Z","updated_at":"2025-06-01T10:00:00Z","dependencies":[{"issue_id":"bd-ce","depends_on_id":"bd-cc","type":"blocks"}]}
+{"id":"bd-cc","title":"Child","status":"open","priority":2,"issue_type":"task","created_at":"2025-06-01T10:00:00Z","updated_at":"2025-06-01T10:00:00Z","dependencies":[{"issue_id":"bd-cc","depends_on_id":"bd-ce","type":"parent-child"}]}
+-- dry.jsonl --
+{"id":"bd-dry","title":"Dry","status":"open","priority":2,"issue_type":"task","created_at":"2025-06-01T10:00:00Z","updated_at":"2025-06-01T10:00:00Z"}
