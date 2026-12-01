@@ -1,0 +1,1 @@
+Closed 2026-12-01. Children: eip (retire refuses live children, --cascade), gdo (hook rule kept, setup names replacements), sud (import reports all problems, drops child-blocks-ancestor, --dry-run), z3t (sync and import self-init) done; 6vb (prefix rename) and yq6 (detect other trackers) omitted by decision, see their notes.
