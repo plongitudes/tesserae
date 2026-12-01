@@ -94,7 +94,7 @@ has issues, the first sync creates the database with the remote's prefix.`,
 			})
 		}),
 	}
-	cmd.Flags().StringVar(&remote, "remote", "", "the git remote `NAME` to sync with (default: origin, else the only remote)")
+	cmd.Flags().StringVar(&remote, "remote", "", "the git remote to sync with, by `NAME` (default: origin, else the only remote)")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "fetch, merge and report; push nothing and change nothing here")
 	return cmd
 }

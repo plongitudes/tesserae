@@ -87,11 +87,11 @@ under its ancestors; elsewhere the output is one line per issue.`,
 		}),
 	}
 	flags := cmd.Flags()
-	flags.StringVar(&filter.Status, "status", "", "only issues showing this `STATUS`: "+strings.Join(tracker.DisplayedStatuses, ", "))
-	flags.StringVar(&filter.Type, "type", "", "only issues of this `TYPE`: "+strings.Join(tracker.IssueTypes, ", "))
-	flags.StringVar(&filter.Label, "label", "", "only issues with this `LABEL`")
+	flags.StringVar(&filter.Status, "status", "", "only issues with `STATUS`: "+strings.Join(tracker.DisplayedStatuses, ", "))
+	flags.StringVar(&filter.Type, "type", "", "only issues of `TYPE`: "+strings.Join(tracker.IssueTypes, ", "))
+	flags.StringVar(&filter.Label, "label", "", "only issues carrying `LABEL`")
 	flags.StringVar(&filter.Assignee, "assignee", "", "only issues assigned to `NAME`")
-	flags.StringVar(&filter.Parent, "parent", "", "only descendants of the issue `ID`")
+	flags.StringVar(&filter.Parent, "parent", "", "only descendants of issue `ID`")
 	flags.BoolVar(&filter.Blocked, "blocked", false, "only blocked issues, of any status, with their blockers")
 	flags.StringVarP(&filter.Search, "search", "s", "", "only issues whose id, title, description, or notes contain `TEXT`")
 	flags.BoolVar(&filter.All, "all", false, "include done and omit issues")

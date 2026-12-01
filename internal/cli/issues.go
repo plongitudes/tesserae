@@ -36,10 +36,10 @@ type textFlags struct {
 
 func (f *textFlags) register(cmd *cobra.Command) {
 	flags := cmd.Flags()
-	flags.StringVarP(&f.description, "description", "d", "", "what the issue is about: a `TEXT`, or \"-\" to read stdin")
-	flags.StringVar(&f.design, "design", "", "how it will be done: a `TEXT`, or \"-\" to read stdin")
-	flags.StringVar(&f.acceptance, "acceptance", "", "acceptance criteria: a `TEXT`, or \"-\" to read stdin")
-	flags.StringVar(&f.notes, "notes", "", "working notes: a `TEXT`, or \"-\" to read stdin")
+	flags.StringVarP(&f.description, "description", "d", "", "what the issue is about, as `TEXT` or \"-\" for stdin")
+	flags.StringVar(&f.design, "design", "", "how it will be done, as `TEXT` or \"-\" for stdin")
+	flags.StringVar(&f.acceptance, "acceptance", "", "what done looks like, as `TEXT` or \"-\" for stdin")
+	flags.StringVar(&f.notes, "notes", "", "working notes, as `TEXT` or \"-\" for stdin")
 }
 
 // read resolves each text flag that was given, reading stdin for a "-", and
@@ -130,13 +130,13 @@ With --json the whole issue is printed.`,
 		}),
 	}
 	flags := cmd.Flags()
-	flags.StringVarP(&n.Type, "type", "t", "", "the `TYPE` of issue: task (default), bug, feature, epic, or chore")
-	flags.IntVarP(&priority, "priority", "p", 2, "priority `N`: 0 (most urgent) to 4")
+	flags.StringVarP(&n.Type, "type", "t", "", "the issue `TYPE`: task (default), bug, feature, epic, or chore")
+	flags.IntVarP(&priority, "priority", "p", 2, "priority, `N` from 0 (most urgent) to 4")
 	texts.register(cmd)
-	flags.StringArrayVarP(&n.Labels, "label", "l", nil, "a freeform `LABEL`; repeat for several")
-	flags.StringVar(&n.Parent, "parent", "", "create as a child of the issue `ID`")
-	flags.StringArrayVarP(&n.BlockedBy, "blocked-by", "b", nil, "the `ID` of an issue this one waits for; repeat for several")
-	flags.StringVarP(&n.Assignee, "assignee", "a", "", "the `NAME` of who is working on it")
+	flags.StringArrayVarP(&n.Labels, "label", "l", nil, "a `LABEL`, any word; repeat for several")
+	flags.StringVar(&n.Parent, "parent", "", "create as a child of issue `ID`")
+	flags.StringArrayVarP(&n.BlockedBy, "blocked-by", "b", nil, "an issue `ID` this one waits for; repeat for several")
+	flags.StringVarP(&n.Assignee, "assignee", "a", "", "who is working on it, by `NAME`")
 	return cmd
 }
 
@@ -233,7 +233,7 @@ or not. F is any key of the issue object, as --json prints it.
 	}
 	cmd.Flags().BoolVar(&history, "history", false, "add the issue's history: every change, oldest first")
 	cmd.Flags().BoolVarP(&tree, "tree", "t", false, "add the issue's children and blockers, nested, and theirs")
-	cmd.Flags().StringSliceVar(&fields, "field", nil, "print the raw value of one `FIELD` (one ID); repeated, or F,G, one JSON object of those fields")
+	cmd.Flags().StringSliceVar(&fields, "field", nil, "print one `FIELD` raw (one ID); several, repeated or F,G, as one JSON object")
 	return cmd
 }
 
@@ -352,12 +352,12 @@ given. It needs at least one of them, and does not apply to --title.`,
 	flags := cmd.Flags()
 	flags.StringVar(&title, "title", "", "a new `TITLE`")
 	flags.StringVarP(&issueType, "type", "t", "", "a new `TYPE`: task, bug, feature, epic, or chore")
-	flags.IntVarP(&priority, "priority", "p", 0, "priority `N`: 0 (most urgent) to 4")
+	flags.IntVarP(&priority, "priority", "p", 0, "priority, `N` from 0 (most urgent) to 4")
 	texts.register(cmd)
 	flags.BoolVar(&patch.Append, "append", false, "the text flags add a paragraph to the field instead of replacing it")
-	flags.StringVarP(&assignee, "assignee", "a", "", "the `NAME` of who is working on it; \"\" for no one")
-	flags.StringVar(&owner, "owner", "", "the `NAME` of who answers for it; \"\" for no one")
-	flags.StringVar(&due, "due", "", "the `DATE` it is due: YYYY-MM-DD or RFC 3339; \"\" for no date")
+	flags.StringVarP(&assignee, "assignee", "a", "", "who is working on it, by `NAME`; \"\" for no one")
+	flags.StringVar(&owner, "owner", "", "who answers for it, by `NAME`; \"\" for no one")
+	flags.StringVar(&due, "due", "", "when it is due, a `DATE` as YYYY-MM-DD or RFC 3339; \"\" for no date")
 	flags.StringArrayVar(&patch.AddLabels, "add-label", nil, "a `LABEL` to add; repeat for several")
 	flags.StringArrayVar(&patch.RemoveLabels, "remove-label", nil, "a `LABEL` to remove; repeat for several")
 	return cmd
