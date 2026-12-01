@@ -1,0 +1,1 @@
+Done 2026-12-01. Every value flag's description reread; 22 reworded across create, update, show, list and sync so the placeholder reads inside the sentence ('as TEXT or "-" for stdin', 'N from 0 (most urgent) to 4', 'by NAME'). The help test only checks the placeholder is present, so wording is free. docs/design/cli.md's flag table is its own summary and was left as is.
