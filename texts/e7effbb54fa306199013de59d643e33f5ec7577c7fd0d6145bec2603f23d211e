@@ -1,0 +1,5 @@
+- The ID counts as a match only when the search reaches past "PREFIX-": one boolean (SearchIDs) computed in tracker.List from the stored prefix, passed to sqlite.ListIssues, which drops the id term from the OR.
+- Rejected: matching the hash part only, since a pasted whole ID (api-7kq) would then find nothing.
+- `-s t-` is also inside the prefix and so finds nothing; `tess list` already gives everything.
+- Prefix is read with sqlite.ConfigIn inside the list's read transaction.
+- Documented in acceptance/README.md (list -s), cli.md, the skill, list --help; CHANGELOG line added.
