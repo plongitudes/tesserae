@@ -1,0 +1,5 @@
+Claude Code cloud sessions run on an Ubuntu x86_64 image with Go preinstalled and the Go module proxy and GitHub on the default network allowlist, but no tess. The session-start hook `tess setup claude` writes fails there. Make the hook install tess first when it is missing in a cloud session, in the same hook command (SessionStart hooks run in parallel, so a separate install hook would race it):
+
+    if [ "$CLAUDE_CODE_REMOTE" = true ] && ! command -v tess >/dev/null; then go install github.com/plongitudes/tesserae/cmd/tess@latest; fi; tess hook session-start
+
+Failure cases to settle: the install fails (network level None, no Go, module proxy blocked) and the hook must not block the session, only print the fact that tess is unavailable and why; where `go install` puts the binary and whether that directory is on the PATH the agent's Bash sees (GOBIN, or a symlink into a directory on PATH); cold install time per session versus the environment's cached setup script, which stays the recommended route and is documented. A hook cannot cancel a session, and should not: code work proceeds without issue tracking.
