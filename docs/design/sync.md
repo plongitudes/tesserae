@@ -102,5 +102,4 @@ No ordinary command mentions sync state. "Issues changed since the last sync" ap
 ## Not in loop 2
 
 - The cloud inbox for sessions whose git proxy cannot push a ref (ADR-0004): filed as an issue, revisited when a cloud session can run `tess`.
-- The public-remote warning of ADR-0012: needs a definition of "public" that does not need the network; filed as an issue.
 - Several remotes in one sync, sync to a remote without `refs/tess/sync` write access, and a `tess sync --from PATH` for air-gapped transfer.
