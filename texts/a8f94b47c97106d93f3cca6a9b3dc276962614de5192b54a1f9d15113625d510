@@ -1,0 +1,2 @@
+- The PATH problem has a documented answer: SessionStart hooks get CLAUDE_ENV_FILE; `export PATH=...` lines appended to it persist into later Bash commands (docs/research/2026-11-agent-context-integration.md). So the hook can install to ~/go/bin and add it to the PATH for the session.
+- CLAUDE_CODE_REMOTE=true is also what switches sync into inbox mode (ADR-0024), so once tess is on the VM nothing else is needed.

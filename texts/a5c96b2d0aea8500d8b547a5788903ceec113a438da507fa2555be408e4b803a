@@ -1,0 +1,8 @@
+- Inbox is a branch, refs/heads/tess/inbox/ACTOR-COPY, carrying the ordinary ADR-0011 snapshot tree; no new format or reader. Rejected: a file in the work tree (needs the agent to commit it, shows in PRs, lingers in main).
+- Mode switch is CLAUDE_CODE_REMOTE=true read by tess itself (sync and both hooks), not a flag and not a fallback on the proxy's rejection text.
+- Restricted copy's LKG follows the remote's sync commit, not the inbox, so its own changes stay new and each inbox carries everything since base (cumulative); `pushed` counts them again at each sync until folded.
+- Fold = Merge(base = inbox commit's parent, merged, inbox), idempotent; branch deleted after push+store+advance with a lease on the folded commit; a failed delete is reported as removed:false and folded again next time.
+- Copy ID: four random base-36 chars in config sync.copy, made at first restricted sync; actor sanitised to [A-Za-z0-9_-].
+- Restricted copies fold nothing; two cloud sessions see each other after a laptop syncs.
+- Session-end hook runs the sync in-process in the cloud (a detached process may not outlive the VM).
+- Unverified until a real cloud session can run tess (tess-4v5): that the proxy lets a new branch through, that SessionEnd fires there.
