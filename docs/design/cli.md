@@ -38,7 +38,8 @@ tess ready [-n N]                      issues with status ready, priority order 
 tess list [filters]                    everything else
     --status S, --type T, --label L, --assignee A, --parent ID (descendants)
     --blocked                          blocked issues of any status, with their blockers
-    -s, --search TEXT                  id/title/description/notes substring
+    -s, --search TEXT                  id/title/description/notes substring; the id only when
+                                       TEXT reaches past the prefix (-s api would match every id)
     --all                              include done/omit (default: excluded; retired never shown)
     --retired                          only retired issues
 

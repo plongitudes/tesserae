@@ -22,7 +22,7 @@ type Filter struct {
 	Label    string
 	Assignee string
 	Parent   string // an ID, partial or whole: its descendants at any depth
-	Search   string // case-insensitive substring of id, title, description, or notes
+	Search   string // case-insensitive substring of id, title, description, or notes; see List for the id
 	Ready    bool   // only issues that display as ready (`tess ready`)
 	Blocked  bool   // only blocked issues
 	All      bool   // include done and omit issues
@@ -52,6 +52,19 @@ func (t *tracker) List(ctx context.Context, f Filter) ([]Issue, error) {
 		q := sqlite.ListFilter{
 			Status: f.Status, Type: f.Type, Label: f.Label, Assignee: f.Assignee, Search: f.Search,
 			Ready: f.Ready, Blocked: f.Blocked, All: f.All, Retired: f.Retired, Limit: f.Limit,
+		}
+		if f.Search != "" {
+			// The ID counts as a match only when the search reaches past
+			// the prefix (cli.md, list): every ID starts with it, so a
+			// search lying inside "PREFIX-" would match the whole tracker
+			// and drown what the texts find. Matching the hash part alone
+			// was rejected because a whole ID pasted from elsewhere would
+			// then find nothing.
+			prefix, _, err := sqlite.ConfigIn(ctx, tx, configPrefix)
+			if err != nil {
+				return err
+			}
+			q.SearchIDs = !strings.Contains(strings.ToLower(prefix)+"-", strings.ToLower(f.Search))
 		}
 		if f.Parent != "" {
 			// A retired parent is reached by its exact ID and has no

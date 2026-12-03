@@ -251,6 +251,19 @@ func TestListSearchMatchesIDs(t *testing.T) {
 	wantStrings(t, "retired, asked for", b.list(tracker.Filter{Search: b.gone, Retired: true}), b.gone)
 }
 
+// Every ID starts with the prefix, so a search that lies inside "PREFIX-"
+// would match the whole tracker; it is run against the texts alone.
+func TestListSearchInsideThePrefixSkipsIDs(t *testing.T) {
+	b := newBoard(t)
+	wantStrings(t, "the prefix and dash", b.list(tracker.Filter{Search: "t-"}))
+	wantStrings(t, "the prefix and dash, other case", b.list(tracker.Filter{Search: "T-"}))
+	// One character past the prefix is a search for IDs again.
+	start := b.rotate[:strings.Index(b.rotate, "-")+2]
+	if got := b.list(tracker.Filter{Search: start}); !slices.Contains(got, b.rotate) {
+		t.Errorf("search for %q = %v; want it to hold %s", start, got, b.rotate)
+	}
+}
+
 func TestListLimitCountsFromTheTop(t *testing.T) {
 	b := newBoard(t)
 	wantStrings(t, "limit 2", b.list(tracker.Filter{Limit: 2}), b.blocker, b.epic)

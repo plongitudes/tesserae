@@ -10,17 +10,18 @@ import (
 // ListFilter selects issues for a list. The zero value is every live issue
 // that isn't done or omit. The conditions combine with AND.
 type ListFilter struct {
-	Status   string // the displayed status, so waiting can be asked for
-	Type     string
-	Label    string
-	Assignee string
-	Parent   string // an exact ID: its descendants at any depth
-	Search   string // substring of the id, title, description, or notes; ASCII case is ignored
-	Ready    bool   // displays as ready: not started, not blocked, no open children
-	Blocked  bool   // in blocked_issues
-	All      bool   // done and omit issues too
-	Retired  bool   // only retired issues, of any status
-	Limit    int    // 0 for no limit
+	Status    string // the displayed status, so waiting can be asked for
+	Type      string
+	Label     string
+	Assignee  string
+	Parent    string // an exact ID: its descendants at any depth
+	Search    string // substring of the title, description, or notes; ASCII case is ignored
+	SearchIDs bool   // Search is tried against the id too
+	Ready     bool   // displays as ready: not started, not blocked, no open children
+	Blocked   bool   // in blocked_issues
+	All       bool   // done and omit issues too
+	Retired   bool   // only retired issues, of any status
+	Limit     int    // 0 for no limit
 }
 
 // ListIssues returns the issues f selects, in list order: priority, then
@@ -66,9 +67,14 @@ func ListIssues(ctx context.Context, tx *sql.Tx, f ListFilter) ([]Issue, error) 
 		add(`i.id IN (SELECT id FROM issue_ancestors WHERE ancestor_id = ?)`, f.Parent)
 	}
 	if f.Search != "" {
-		add(`(instr(lower(i.id), lower(?)) > 0 OR instr(lower(i.title), lower(?)) > 0
+		ids := ``
+		if f.SearchIDs {
+			ids = `instr(lower(i.id), lower(?)) > 0 OR `
+			args = append(args, f.Search)
+		}
+		add(`(`+ids+`instr(lower(i.title), lower(?)) > 0
 		      OR instr(lower(d.body), lower(?)) > 0 OR instr(lower(n.body), lower(?)) > 0)`,
-			f.Search, f.Search, f.Search, f.Search)
+			f.Search, f.Search, f.Search)
 	}
 
 	tail := `WHERE ` + strings.Join(where, ` AND `) + ` ORDER BY i.priority, i.created_at, i.id`

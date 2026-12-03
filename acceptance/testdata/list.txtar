@@ -52,6 +52,13 @@ json stdout .[*].id has $TOP
 slice R2HASH $R2 2
 exec tess list -s $R2HASH --json
 json stdout .[*].id has $R2
+# A search that lies inside the prefix is not an ID match: every ID starts with t-.
+exec tess list -s 't-' --json
+json stdout .|length 0
+# One character past the prefix is.
+slice R2START $R2 0 3
+exec tess list -s $R2START --json
+json stdout .[*].id has $R2
 
 # JSON carries the hierarchy flat.
 exec tess list --parent $EPIC --json

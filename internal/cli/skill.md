@@ -41,7 +41,7 @@ tess is this repository's issue tracker. The issues are in one database that eve
 
 ## Finding things
 
-- `tess list --status waiting`, `--blocked`, `--label L`, `--assignee A`, `--parent ID`, `-s TEXT` (matches the ID, title, description and notes); `--all` includes done and omitted issues.
+- `tess list --status waiting`, `--blocked`, `--label L`, `--assignee A`, `--parent ID`, `-s TEXT` (matches the ID, title, description and notes; the ID only when TEXT reaches past the prefix); `--all` includes done and omitted issues.
 - `tess show ID --tree` adds the issue's children and blockers, nested, and theirs.
 - `tess show ID --history` lists every change to an issue and who made it.
 - IDs can be shortened to any part that is unique: `tess show 3kq`.
