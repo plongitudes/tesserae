@@ -65,6 +65,18 @@ func actor(ctx context.Context) string {
 	return "unknown"
 }
 
+// restricted reports whether this process runs in a Claude Code cloud
+// session, whose GitHub proxy lets through a push of a branch and nothing
+// else: sync then sends on an inbox branch (ADR-0024). The variable is the
+// one Claude Code documents for the cloud (CLAUDE_CODE_REMOTE); it is read
+// by tess, not passed as a flag, so the hooks and the agent's own
+// `tess sync` all take the same road without being told. Trying the ref
+// and falling back on the proxy's rejection was rejected: it would hang
+// sync on recognising the proxy's wording.
+func restricted() bool {
+	return os.Getenv("CLAUDE_CODE_REMOTE") == "true"
+}
+
 // withTracker runs fn over this repository's tracker. It is how every
 // command but init reaches the database, so not_a_git_repo and
 // not_initialized are decided in one place.

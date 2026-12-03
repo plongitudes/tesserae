@@ -54,6 +54,10 @@ func newRemote(t *testing.T) string {
 type syncCopy struct {
 	*testCopy
 	dir string
+	// restricted makes the copy one whose remote takes only branches
+	// (ADR-0024), syncing as actor.
+	restricted bool
+	actor      string
 }
 
 func newSyncCopy(t *testing.T, remote string) *syncCopy {
@@ -67,7 +71,21 @@ func newSyncCopy(t *testing.T, remote string) *syncCopy {
 }
 
 func (c *syncCopy) options() Options {
-	return Options{Dir: c.dir, DBPath: c.db, Now: func() time.Time { return c.now }, Actor: "tester"}
+	actor := c.actor
+	if actor == "" {
+		actor = "tester"
+	}
+	return Options{Dir: c.dir, DBPath: c.db, Now: func() time.Time { return c.now }, Actor: actor, Restricted: c.restricted}
+}
+
+// inboxes lists the inbox branches on the remote, by name under tess/inbox/.
+func inboxes(t *testing.T, remote string) []string {
+	t.Helper()
+	out := gitRun(t, remote, "for-each-ref", "--format=%(refname:lstrip=4)", "refs/heads/tess/inbox/")
+	if out == "" {
+		return nil
+	}
+	return strings.Split(out, "\n")
 }
 
 // sync runs a sync that must succeed, at the given time.
@@ -818,6 +836,215 @@ func TestSummaryIsTheOneLineOfTheReadme(t *testing.T) {
 	} {
 		if got := c.res.Summary(); got != c.want {
 			t.Errorf("%+v: summary = %q, want %q", c.res, got, c.want)
+		}
+	}
+}
+
+// --- inboxes (ADR-0024) --------------------------------------------------------
+
+// A restricted copy sends its snapshot on an inbox branch and leaves the
+// sync ref alone; the next sync of an unrestricted copy folds the inbox,
+// removes the branch, and the restricted copy then finds its own changes
+// agreed.
+func TestRestrictedCopySendsAnInboxThatTheNextSyncFolds(t *testing.T) {
+	remote := newRemote(t)
+	a, b := newSyncCopy(t, remote), newSyncCopy(t, remote)
+	b.restricted, b.actor = true, "claude:abc12345"
+	x := a.create("2026-01-01T00:00:01Z", tracker.NewIssue{Title: "From a"})
+	a.sync("2026-01-01T00:01:00Z")
+	agreed := refAt(t, remote, localRef)
+
+	// Fetching only, the restricted copy sends nothing.
+	res := b.sync("2026-01-01T00:02:00Z")
+	wantCounts(t, res, 1, 0)
+	if !strings.HasPrefix(res.Inbox, "claude-abc12345-") || len(res.Inbox) != len("claude-abc12345-")+4 {
+		t.Errorf("inbox = %q, want claude-abc12345- and a four-character copy ID", res.Inbox)
+	}
+	if got := inboxes(t, remote); got != nil {
+		t.Errorf("inbox branches after a fetch-only sync: %v", got)
+	}
+	if refAt(t, b.dir, localRef) != agreed {
+		t.Errorf("b's local ref is not the remote's snapshot")
+	}
+
+	// With something to say, it sends an inbox; the sync ref does not move.
+	y := b.create("2026-01-01T00:03:00Z", tracker.NewIssue{Title: "From b"})
+	res = b.sync("2026-01-01T00:04:00Z")
+	wantCounts(t, res, 0, 1)
+	if got := inboxes(t, remote); len(got) != 1 || got[0] != res.Inbox {
+		t.Fatalf("inbox branches = %v, want [%s]", got, res.Inbox)
+	}
+	if refAt(t, remote, localRef) != agreed {
+		t.Errorf("the restricted copy moved the remote's sync ref")
+	}
+	if refAt(t, b.dir, localRef) != agreed {
+		t.Errorf("b's local ref moved although nothing more was agreed")
+	}
+	// The inbox commit's parent is the snapshot it merged against.
+	inboxCommit := gitRun(t, remote, "rev-parse", "refs/heads/tess/inbox/"+res.Inbox)
+	if parent := gitRun(t, remote, "rev-parse", inboxCommit+"^"); parent != agreed {
+		t.Errorf("inbox parent = %s, want the agreed snapshot %s", parent, agreed)
+	}
+
+	// Sent again before anyone folds it, the inbox is replaced and carries
+	// everything since the base.
+	b.update("2026-01-01T00:05:00Z", y, tracker.Patch{Title: ptr("From b, renamed")})
+	res = b.sync("2026-01-01T00:06:00Z")
+	wantCounts(t, res, 0, 1)
+	if got := inboxes(t, remote); len(got) != 1 {
+		t.Fatalf("inbox branches = %v, want one", got)
+	}
+
+	// The unrestricted copy folds it and removes the branch.
+	res = a.sync("2026-01-01T00:07:00Z")
+	wantCounts(t, res, 1, 1)
+	if len(res.Inboxes) != 1 || res.Inboxes[0].Name != b.sync("2026-01-01T00:07:30Z").Inbox || !res.Inboxes[0].Removed {
+		t.Errorf("folded = %+v, want b's inbox, removed", res.Inboxes)
+	}
+	if got := a.get(y).Title; got != "From b, renamed" {
+		t.Errorf("a has %q for b's issue", got)
+	}
+	if got := inboxes(t, remote); got != nil {
+		t.Errorf("inbox branches after the fold: %v", got)
+	}
+	_ = x
+
+	// The restricted copy, syncing after the fold, finds its work agreed:
+	// nothing to send, and its local ref at the remote's new snapshot.
+	res = b.sync("2026-01-01T00:08:00Z")
+	wantCounts(t, res, 0, 0)
+	if got, want := refAt(t, b.dir, localRef), refAt(t, remote, localRef); got != want {
+		t.Errorf("b's local ref = %s, want the remote's %s", got, want)
+	}
+	if got := inboxes(t, remote); got != nil {
+		t.Errorf("inbox branches after an up-to-date restricted sync: %v", got)
+	}
+}
+
+// A restricted copy fetches the sync ref and nothing else: another
+// restricted copy's inbox reaches it only once an unrestricted copy has
+// folded it.
+func TestRestrictedCopyFoldsNoInboxes(t *testing.T) {
+	remote := newRemote(t)
+	a, b, c := newSyncCopy(t, remote), newSyncCopy(t, remote), newSyncCopy(t, remote)
+	b.restricted, b.actor = true, "claude:b"
+	c.restricted, c.actor = true, "claude:c"
+	a.create("2026-01-01T00:00:01Z", tracker.NewIssue{Title: "From a"})
+	a.sync("2026-01-01T00:01:00Z")
+	y := b.create("2026-01-01T00:02:00Z", tracker.NewIssue{Title: "From b"})
+	b.sync("2026-01-01T00:03:00Z")
+
+	res := c.sync("2026-01-01T00:04:00Z")
+	if len(res.Inboxes) != 0 {
+		t.Errorf("a restricted copy folded %+v", res.Inboxes)
+	}
+	if _, err := c.tr.Get(c.ctx, y); err == nil {
+		t.Errorf("c has b's issue before any unrestricted copy folded it")
+	}
+	if got := inboxes(t, remote); len(got) != 1 {
+		t.Errorf("inbox branches = %v, want b's alone", got)
+	}
+	a.sync("2026-01-01T00:05:00Z")
+	c.sync("2026-01-01T00:06:00Z")
+	if _, err := c.tr.Get(c.ctx, y); err != nil {
+		t.Errorf("c lacks b's issue after a folded it: %v", err)
+	}
+}
+
+// Folding is idempotent: an inbox that comes back after it was folded, as
+// when two copies fold it at once and one's removal misses, changes
+// nothing the second time.
+func TestFoldingAnInboxTwiceChangesNothing(t *testing.T) {
+	remote := newRemote(t)
+	a, b := newSyncCopy(t, remote), newSyncCopy(t, remote)
+	b.restricted, b.actor = true, "claude:b"
+	a.create("2026-01-01T00:00:01Z", tracker.NewIssue{Title: "From a"})
+	a.sync("2026-01-01T00:01:00Z")
+	y := b.create("2026-01-01T00:02:00Z", tracker.NewIssue{Title: "From b"})
+	sent := b.sync("2026-01-01T00:03:00Z")
+	branch := "refs/heads/tess/inbox/" + sent.Inbox
+	inboxCommit := gitRun(t, remote, "rev-parse", branch)
+
+	a.sync("2026-01-01T00:04:00Z")
+	// Another copy had read the inbox before a removed it, and a's edit
+	// has landed meanwhile; the inbox is still there from its point of view.
+	a.update("2026-01-01T00:05:00Z", y, tracker.Patch{Title: ptr("From b, renamed by a")})
+	a.sync("2026-01-01T00:06:00Z")
+	gitRun(t, b.dir, "push", "-q", remote, inboxCommit+":"+branch)
+	before := a.load()
+
+	res := a.sync("2026-01-01T00:07:00Z")
+	wantCounts(t, res, 0, 0)
+	if len(res.Inboxes) != 1 || !res.Inboxes[0].Removed || len(res.Resolved) != 0 {
+		t.Errorf("result = %+v, want the inbox folded and removed with nothing resolved", res)
+	}
+	if !sameFiles(before.Files(), a.load().Files()) {
+		t.Errorf("folding the inbox again changed the database")
+	}
+	if got := a.get(y).Title; got != "From b, renamed by a" {
+		t.Errorf("title = %q; the older inbox won over the later edit", got)
+	}
+}
+
+// Two unrestricted copies syncing at once while an inbox waits: the one
+// whose push is rejected fetches the fold the other made and ends with the
+// same state. (A copy with nothing of its own to push, and so nothing to
+// have rejected, keeps what it fetched, as it would had the other's push
+// landed a moment after its sync; it gets the fold next time.)
+func TestTwoCopiesFoldOneInboxAtOnce(t *testing.T) {
+	remote := newRemote(t)
+	a, b, c := newSyncCopy(t, remote), newSyncCopy(t, remote), newSyncCopy(t, remote)
+	b.restricted, b.actor = true, "claude:b"
+	x := a.create("2026-01-01T00:00:01Z", tracker.NewIssue{Title: "From a"})
+	a.sync("2026-01-01T00:01:00Z")
+	c.sync("2026-01-01T00:01:30Z")
+	y := b.create("2026-01-01T00:02:00Z", tracker.NewIssue{Title: "From b"})
+	b.sync("2026-01-01T00:03:00Z")
+	a.update("2026-01-01T00:03:30Z", x, tracker.Patch{Title: ptr("From a, renamed")})
+
+	once := false
+	a.now = at("2026-01-01T00:04:00Z")
+	res, err := run(a.ctx, a.options(), settings{lockWait: lockWait, fetched: func() {
+		if !once {
+			once = true
+			c.sync("2026-01-01T00:04:01Z")
+		}
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.tr.Get(a.ctx, y); err != nil {
+		t.Errorf("a lacks b's issue: %v", err)
+	}
+	if res.Fetched != 1 || res.Pushed != 1 || len(res.Inboxes) != 0 {
+		t.Errorf("result = %+v; want 1 fetched (the fold c made), 1 pushed, no inbox left to fold", res)
+	}
+	if got := inboxes(t, remote); got != nil {
+		t.Errorf("inbox branches left: %v", got)
+	}
+	c.sync("2026-01-01T00:05:00Z")
+	if !sameFiles(a.load().Files(), c.load().Files()) {
+		t.Errorf("a and c differ after folding the same inbox")
+	}
+}
+
+func TestSummaryNamesTheInboxAndTheFolds(t *testing.T) {
+	for _, tc := range []struct {
+		res  Result
+		want string
+	}{
+		{Result{Pushed: 2, Inbox: "claude-b-k3x9"}, "fetched 0 issues, pushed 2 to inbox claude-b-k3x9"},
+		{Result{Fetched: 3, Inbox: "claude-b-k3x9"}, "fetched 3 issues, pushed 0"},
+		{Result{Fetched: 1, Inboxes: []Folded{{Name: "claude-b-k3x9", Removed: true}}}, "fetched 1 issue, pushed 1, folded 1 inbox"},
+		{Result{Inboxes: []Folded{{Name: "x"}, {Name: "y"}}}, "fetched 0 issues, pushed 0, folded 2 inboxes"},
+		{Result{DryRun: true, Pushed: 1, Inbox: "x"}, "would push 1 to inbox x"},
+		{Result{DryRun: true, Fetched: 2, Inboxes: []Folded{{Name: "x"}}}, "would push 0, would fetch 2, would fold 1 inbox"},
+	} {
+		if tc.res.Inboxes != nil && !tc.res.DryRun && tc.res.Pushed == 0 && tc.res.Fetched == 1 {
+			tc.res.Pushed = 1
+		}
+		if got := tc.res.Summary(); got != tc.want {
+			t.Errorf("%+v: %q, want %q", tc.res, got, tc.want)
 		}
 	}
 }

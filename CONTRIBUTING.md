@@ -19,7 +19,7 @@ CI runs exactly this, and nothing else. Run it locally and you will not be surpr
 scripts/ralph/check.sh --strict
 ```
 
-It runs, in order: `gofmt -l`, `go vet`, `go tool staticcheck`, the unit tests with `-count=1` and a failure on any skipped test, a build of the binary into `bin/`, then the acceptance suite: the fifteen scripts under `acceptance/testdata/`, the simulator's scenarios, and twenty-five random runs. Without `--strict` the acceptance results are reported but not required and the simulator runs five random runs; that is the quick loop while you work. The whole thing takes a couple of minutes.
+It runs, in order: `gofmt -l`, `go vet`, `go tool staticcheck`, the unit tests with `-count=1` and a failure on any skipped test, a build of the binary into `bin/`, then the acceptance suite: the sixteen scripts under `acceptance/testdata/`, the simulator's scenarios, and twenty-five random runs. Without `--strict` the acceptance results are reported but not required and the simulator runs five random runs; that is the quick loop while you work. The whole thing takes a couple of minutes.
 
 The script lives under `scripts/ralph/` because it was the gate of the agent loops that built tess (below); it is still the one gate.
 

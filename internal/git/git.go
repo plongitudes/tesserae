@@ -265,6 +265,35 @@ func (r Repo) Remotes(ctx context.Context) ([]Remote, error) {
 	return remotes, nil
 }
 
+// Refs lists this repository's refs under prefix, a ref name ending in a
+// slash: each ref's name and the commit it points at.
+func (r Repo) Refs(ctx context.Context, prefix string) (map[string]string, error) {
+	out, err := r.run(ctx, nil, "for-each-ref", "--format=%(refname) %(objectname)", "--end-of-options", prefix)
+	if err != nil {
+		return nil, err
+	}
+	refs := map[string]string{}
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if name, commit, ok := strings.Cut(line, " "); ok {
+			refs[name] = commit
+		}
+	}
+	return refs, nil
+}
+
+// Parents returns the parents of a commit, first parent first.
+func (r Repo) Parents(ctx context.Context, commit string) ([]string, error) {
+	out, err := r.run(ctx, nil, "rev-list", "--parents", "-n", "1", "--end-of-options", commit)
+	if err != nil {
+		return nil, err
+	}
+	fields := strings.Fields(string(out))
+	if len(fields) == 0 {
+		return nil, fmt.Errorf("rev-list said nothing about %s", commit)
+	}
+	return fields[1:], nil
+}
+
 // UpdateRef points ref at commit, but only if it now points at expected:
 // compare-and-swap. An empty expected means the ref must not exist. A ref
 // that is somewhere else is left alone and the call fails.

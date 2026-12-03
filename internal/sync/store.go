@@ -3,12 +3,16 @@ package sync
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/plongitudes/tesserae/internal/store/sqlite"
@@ -21,6 +25,11 @@ const (
 	// ConfigLastAt is the time of the last sync that succeeded, RFC 3339
 	// UTC to the second.
 	ConfigLastAt = "sync.last_at"
+	// ConfigCopy is the copy's ID, four random base-36 characters made at
+	// its first restricted sync: the part of its inbox branch's name that
+	// tells it from another copy with the same actor (ADR-0024). A copy
+	// that never syncs restricted never gets one.
+	ConfigCopy = "sync.copy"
 	// ConfigLastResult is ResultOK, or the error code of the last sync if
 	// it failed.
 	ConfigLastResult = "sync.last_result"
@@ -69,6 +78,33 @@ func Store(ctx context.Context, dbPath string, ours, merged *Snapshot, at time.T
 		}
 		return sqlite.SetConfig(ctx, tx, ConfigLastResult, ResultOK)
 	})
+}
+
+// copyID reads the copy's ID, making one the first time.
+func copyID(ctx context.Context, dbPath string) (string, error) {
+	store, err := openExisting(ctx, dbPath)
+	if err != nil {
+		return "", err
+	}
+	defer store.Close()
+	var id string
+	err = store.Write(ctx, func(tx *sql.Tx) error {
+		have, ok, err := sqlite.ConfigIn(ctx, tx, ConfigCopy)
+		if err != nil || ok {
+			id = have
+			return err
+		}
+		var raw [4]byte
+		if _, err := rand.Read(raw[:]); err != nil {
+			return err
+		}
+		id = strings.ToLower(strconv.FormatUint(uint64(binary.BigEndian.Uint32(raw[:]))%(36*36*36*36), 36))
+		for len(id) < 4 {
+			id = "0" + id
+		}
+		return sqlite.SetConfig(ctx, tx, ConfigCopy, id)
+	})
+	return id, err
 }
 
 // RecordFailure records the code a sync failed with. The time of the last

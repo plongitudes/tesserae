@@ -89,6 +89,13 @@ The whole state of one copy at one moment, as exchanged by sync.
 The snapshot this copy and the remote last agreed on; what a merge compares both sides against. "Good" means agreed, not validated.
 _Avoid_: base, ancestor
 
+**Restricted copy**:
+A copy whose remote lets through a push of a branch and nothing else, as a Claude Code cloud session's does. It fetches like any copy and sends an inbox instead of pushing.
+
+**Inbox**:
+The snapshot a restricted copy sends on a branch of its own, for the next sync of an unrestricted copy to fold into the shared issues and remove.
+_Avoid_: outbox, queue, mailbox
+
 **Conflict**:
 Two copies changed the same field of the same issue since the LKG. Changes to different fields of one issue are not a conflict.
 

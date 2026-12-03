@@ -123,7 +123,7 @@ stderr is `{"error": {"code": "...", "message": "...", "hint": "..."}}`, exit 1.
 
 ## Loop 2: sync and doctor
 
-The contract for [sync.md](../docs/design/sync.md). Scripts: `sync.txtar` (two copies through a bare remote, in the work directory), `doctor.txtar`, and changes to `cli.txtar` and `init.txtar`. The simulator in `sim/` is the rest of the contract and is locked like everything here.
+The contract for [sync.md](../docs/design/sync.md). Scripts: `sync.txtar` (two copies through a bare remote, in the work directory), `sync_inbox.txtar` (a restricted copy's inbox, ADR-0024), `doctor.txtar`, and changes to `cli.txtar` and `init.txtar`. The simulator in `sim/` is the rest of the contract and is locked like everything here.
 
 ### What the binary must provide
 
@@ -148,12 +148,15 @@ The summary is `fetched N issues, pushed N, resolved N` (`issue` when N is 1; `r
 ```json
 {"remote": "origin", "fetched": 2, "pushed": 1, "dry_run": false, "initialized": false,
  "resolved": [ {"issue": "t-a3f", "field": "title", "kept": "From b", "dropped": "From a", "won": "remote", "reason": "later",
-                "kept_at": "2026-01-03T00:00:00Z", "dropped_at": "2026-01-02T00:00:00Z"} ]}
+                "kept_at": "2026-01-03T00:00:00Z", "dropped_at": "2026-01-02T00:00:00Z"} ],
+ "inbox": null, "inboxes": []}
 ```
 
 `field` is a unit of the merge: a scalar field name, `status` (the status and its reason together; `kept`/`dropped` are the status values), or a collection name (`labels`, `blocked_by`, `related`, `discovered_from`) with the element as `kept`/`dropped`. `won` is `local` or `remote`. `reason` is `later` (the later event won), `retired` (dropped because the issue had been retired first; `kept` is the retiring side's value), or `cycle` (a link dropped to keep the hierarchy rules; `field` is `blocked_by` or `parent`, `dropped` the other issue's ID, `kept` null). `kept_at` and `dropped_at` are the times of the events that decided the unit on each side, as the plain output prints them: for `later`, each side's latest new event; for `retired`, `kept_at` is the retire's time; for `cycle`, `dropped_at` is the dropped link's event. Null when that side had no event. `resolved` is always an array.
 
-`--dry-run` fetches, merges and reports; it pushes nothing, writes nothing to the database, and leaves `refs/tess/sync` where it was.
+`inbox` and `inboxes` are the two keys of ADR-0024, always present: `inbox` is the branch a restricted copy (`CLAUDE_CODE_REMOTE=true`) sent on, `claude-ea365d5c-k3x9` under `refs/heads/tess/inbox/`, or null for a copy that pushed the sync ref; `inboxes` is the array of inboxes this sync folded, `{"name": ..., "removed": true}`, empty when none. A restricted copy's summary line is `fetched 0 issues, pushed 2 to inbox NAME` when it sent something; a sync that folded adds `, folded N inbox[es]` and prints `folded inbox NAME` on stderr for each, before the summary and after the resolutions. A restricted copy's `pushed` counts what the inbox carries, and counts an issue again at each sync until the fold.
+
+`--dry-run` fetches, merges and reports; it pushes nothing, writes nothing to the database, and leaves `refs/tess/sync` where it was. For a restricted copy it says `would push N to inbox NAME`; a sync with inboxes to fold says `, would fold N inbox[es]` and lists them in `inboxes` with `removed` false.
 
 A copy with no database file: when the remote's ref holds a snapshot, sync creates the database with the snapshot's prefix and then syncs as usual; `initialized` is true, and plain output starts with the line `initialised <path> with prefix <p>`. When the remote has no ref, or there is no remote, sync is `not_initialized` and creates no file. A database file that is present but cannot be opened is that error (`internal`), never replaced.
 

@@ -19,6 +19,15 @@ type syncResult struct {
 	DryRun      bool             `json:"dry_run"`
 	Initialized bool             `json:"initialized"`
 	Resolved    []syncResolution `json:"resolved"`
+	// Inbox is the branch a restricted copy sent on (ADR-0024); null for a
+	// copy that pushed the sync ref. Inboxes are the ones this sync folded.
+	Inbox   *string     `json:"inbox"`
+	Inboxes []syncInbox `json:"inboxes"`
+}
+
+type syncInbox struct {
+	Name    string `json:"name"`
+	Removed bool   `json:"removed"`
 }
 
 type syncResolution struct {
@@ -51,7 +60,13 @@ travel on a ref of their own: no branch, commit or file of the working tree
 is touched. A sync that fails changes nothing; run it again.
 
 A fresh clone needs no init: when this copy has no database and the remote
-has issues, the first sync creates the database with the remote's prefix.`,
+has issues, the first sync creates the database with the remote's prefix.
+
+In a Claude Code cloud session (CLAUDE_CODE_REMOTE is true) the GitHub proxy
+lets through a push of a branch and nothing else, so the sync sends this
+copy's issues on a branch of its own, tess/inbox/ACTOR-COPY, instead. The
+next sync run anywhere else folds the branch into the issues and deletes
+it; until then "pushed" counts what the branch carries.`,
 		Example: `  tess sync
   tess sync --dry-run
   tess sync --remote backup
@@ -68,14 +83,20 @@ has issues, the first sync creates the database with the remote's prefix.`,
 				return err
 			}
 			res, err := sync.Run(ctx, sync.Options{
-				DBPath: path, Remote: remote, DryRun: dryRun, Now: now, Actor: actor(ctx),
+				DBPath: path, Remote: remote, DryRun: dryRun, Now: now, Actor: actor(ctx), Restricted: restricted(),
 			})
 			if err != nil {
 				return err
 			}
 			out := syncResult{
 				Remote: res.Remote, Fetched: res.Fetched, Pushed: res.Pushed, DryRun: res.DryRun,
-				Initialized: res.Initialized, Resolved: []syncResolution{},
+				Initialized: res.Initialized, Resolved: []syncResolution{}, Inboxes: []syncInbox{},
+			}
+			if res.Inbox != "" {
+				out.Inbox = &res.Inbox
+			}
+			for _, in := range res.Inboxes {
+				out.Inboxes = append(out.Inboxes, syncInbox{Name: in.Name, Removed: in.Removed})
 			}
 			for _, r := range res.Resolved {
 				out.Resolved = append(out.Resolved, syncResolution{
@@ -90,6 +111,9 @@ has issues, the first sync creates the database with the remote's prefix.`,
 				for _, r := range res.Resolved {
 					fmt.Fprintln(a.stderr, resolutionLine(r))
 				}
+				for _, in := range res.Inboxes {
+					fmt.Fprintln(a.stderr, inboxLine(in))
+				}
 				fmt.Fprintln(w, res.Summary())
 			})
 		}),
@@ -97,6 +121,16 @@ has issues, the first sync creates the database with the remote's prefix.`,
 	cmd.Flags().StringVar(&remote, "remote", "", "the git remote to sync with, by `NAME` (default: origin, else the only remote)")
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "fetch, merge and report; push nothing and change nothing here")
 	return cmd
+}
+
+// inboxLine is one folded inbox as plain output prints it, on stderr with
+// the resolutions (sync.md, "Command surface").
+func inboxLine(in sync.Folded) string {
+	line := "folded inbox " + in.Name
+	if !in.Removed {
+		line += ", left on the remote"
+	}
+	return line
 }
 
 // initialisedLine is the first line of a sync or import that created the

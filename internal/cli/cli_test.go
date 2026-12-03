@@ -33,7 +33,7 @@ func isolate(t *testing.T) string {
 	t.Setenv("GIT_CONFIG_GLOBAL", gitconfig)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("TESS_NOW", "2026-01-01T00:00:00Z")
-	for _, v := range []string{"TESS_ACTOR", "CLAUDECODE", "CLAUDE_CODE_SESSION_ID"} {
+	for _, v := range []string{"TESS_ACTOR", "CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_REMOTE"} {
 		t.Setenv(v, "")
 	}
 	// git reads an empty GIT_DIR as a path, so these two have to be absent.

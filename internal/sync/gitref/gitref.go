@@ -1,9 +1,9 @@
 // Package gitref is the git-ref transport of sync (ADR-0004, ADR-0012;
 // docs/design/sync.md, "What a sync is" and "Git"). It is the only place
 // that knows the ref names: the local ref, which is the last known good
-// snapshot, the remote's ref, and the ref a fetch lands in. It deals in
-// trees of files, path to bytes; what the files mean is internal/sync's
-// business.
+// snapshot, the remote's ref, the ref a fetch lands in, and the inbox
+// branches a restricted copy sends on (ADR-0024). It deals in trees of
+// files, path to bytes; what the files mean is internal/sync's business.
 package gitref
 
 import (
@@ -23,6 +23,12 @@ const (
 	syncRef = "refs/tess/sync"
 	// originRemote is the remote used when none is named.
 	originRemote = "origin"
+	// inboxPrefix is where a restricted copy, one whose remote refuses a
+	// push of anything but a branch, sends its snapshot (ADR-0024). It is
+	// a branch because that is what such a remote lets through; the next
+	// sync of an unrestricted copy folds it into the sync ref and deletes
+	// it, so it lives for one round trip.
+	inboxPrefix = "refs/heads/tess/inbox/"
 )
 
 // CodeNoRemote is for a sync with no remote to sync with, or several and no
@@ -36,6 +42,44 @@ var ErrRemoteMoved = git.ErrRemoteMoved
 // fetchedRef is where a fetch of the remote's ref lands.
 func fetchedRef(remote string) string {
 	return "refs/tess/remotes/" + remote + "/sync"
+}
+
+// fetchedInboxes is where a fetch of the remote's inbox branches lands,
+// one ref per branch under it.
+func fetchedInboxes(remote string) string {
+	return "refs/tess/remotes/" + remote + "/inbox/"
+}
+
+// Inbox is a snapshot a restricted copy sent on a branch (ADR-0024): the
+// branch's name under tess/inbox/, its files, and the base its sender
+// merged against, which is the commit's first parent and what a fold
+// compares both sides to. A sender that had no remote snapshot to merge
+// against has no base.
+type Inbox struct {
+	Name string
+	Tree Tree
+	Base Tree
+}
+
+// InboxName is the branch a copy sends on: its actor, so that a reader of
+// the remote's branches can tell whose it is, and its copy ID, so that two
+// copies with one actor never write the same branch (ADR-0024). Characters
+// a ref name does not allow, such as the colon of claude:ID, become a dash.
+func InboxName(actor, copy string) string {
+	var b strings.Builder
+	for _, r := range actor {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '_':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('-')
+		}
+	}
+	name := strings.Trim(b.String(), "-")
+	if name == "" {
+		name = "copy"
+	}
+	return name + "-" + copy
 }
 
 // Transport exchanges trees with one remote of one repository.
@@ -203,6 +247,80 @@ func (t *Transport) read(ctx context.Context, ref string) (Tree, error) {
 	return Tree{Commit: commit, Files: files, ids: ids}, nil
 }
 
+// Inboxes fetches the remote's inbox branches, so that what is under the
+// fetched prefix is exactly what the remote has, and reads each with its
+// base, sorted by name. One fetch, one listing, then the reads.
+func (t *Transport) Inboxes(ctx context.Context) ([]Inbox, error) {
+	dst := fetchedInboxes(t.remote)
+	if err := t.repo.FetchAll(ctx, t.remote, inboxPrefix, dst); err != nil {
+		return nil, err
+	}
+	refs, err := t.repo.Refs(ctx, dst)
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(refs))
+	for ref := range refs {
+		names = append(names, strings.TrimPrefix(ref, dst))
+	}
+	sort.Strings(names)
+	var inboxes []Inbox
+	for _, name := range names {
+		tree, err := t.read(ctx, dst+name)
+		if err != nil {
+			return nil, err
+		}
+		parents, err := t.repo.Parents(ctx, tree.Commit)
+		if err != nil {
+			return nil, err
+		}
+		inbox := Inbox{Name: name, Tree: tree}
+		if len(parents) > 0 {
+			if inbox.Base, err = t.read(ctx, parents[0]); err != nil {
+				return nil, err
+			}
+		}
+		inboxes = append(inboxes, inbox)
+	}
+	return inboxes, nil
+}
+
+// PushInbox writes files as a commit whose parent is base, the remote's
+// snapshot the sender merged against, and pushes it to the sender's inbox
+// branch, replacing what the branch held: an inbox is the whole of what
+// the copy has to say since base, so the last one sent is the one that
+// counts. The lease is on what the remote holds at the moment, read with
+// one ls-remote, so that another writer of the same branch, which the copy
+// ID should make impossible, is ErrRemoteMoved rather than silently
+// overwritten. Nothing local moves.
+func (t *Transport) PushInbox(ctx context.Context, name string, base Tree, files map[string][]byte, c Commit) (string, error) {
+	ref := inboxPrefix + name
+	expected, _, err := t.repo.LsRemote(ctx, t.remote, ref)
+	if err != nil {
+		return "", err
+	}
+	var parents []string
+	if base.Present() {
+		parents = append(parents, base.Commit)
+	}
+	commit, err := t.write(ctx, base, parents, files, c)
+	if err != nil {
+		return "", err
+	}
+	if err := t.repo.Push(ctx, t.remote, commit, ref, expected); err != nil {
+		return "", err
+	}
+	return commit, nil
+}
+
+// RemoveInbox deletes an inbox's branch on the remote once it is folded,
+// on condition that the branch is still at the commit read: a sender that
+// pushed again meanwhile has sent more, which the next sync folds, and
+// that is ErrRemoteMoved.
+func (t *Transport) RemoveInbox(ctx context.Context, inbox Inbox) error {
+	return t.repo.Push(ctx, t.remote, "", inboxPrefix+inbox.Name, inbox.Tree.Commit)
+}
+
 // Commit is what Push writes besides the files.
 type Commit struct {
 	Actor   string    // author and committer
@@ -227,6 +345,19 @@ func (t *Transport) Push(ctx context.Context, lkg, theirs Tree, files map[string
 			parents = append(parents, p)
 		}
 	}
+	commit, err := t.write(ctx, base, parents, files, c)
+	if err != nil {
+		return "", err
+	}
+	if err := t.repo.Push(ctx, t.remote, commit, syncRef, theirs.Commit); err != nil {
+		return "", err
+	}
+	return commit, nil
+}
+
+// write writes files as a commit with the given parents, sending git only
+// the files that differ from base, the first parent's tree.
+func (t *Transport) write(ctx context.Context, base Tree, parents []string, files map[string][]byte, c Commit) (string, error) {
 	changed := map[string][]byte{}
 	for path, data := range files {
 		if id, ok := base.ids[path]; !ok || id != git.HashBlob(t.format, data) {
@@ -240,17 +371,10 @@ func (t *Transport) Push(ctx context.Context, lkg, theirs Tree, files map[string
 		}
 	}
 	who := git.Signature{Name: c.Actor, When: c.When}
-	commit, err := t.repo.WriteCommit(ctx, git.Commit{
+	return t.repo.WriteCommit(ctx, git.Commit{
 		Parents: parents, Author: who, Committer: who, Message: c.Message,
 		Files: changed, Delete: gone,
 	})
-	if err != nil {
-		return "", err
-	}
-	if err := t.repo.Push(ctx, t.remote, commit, syncRef, theirs.Commit); err != nil {
-		return "", err
-	}
-	return commit, nil
 }
 
 // Advance moves the local ref from lkg to commit: compare-and-swap, so a

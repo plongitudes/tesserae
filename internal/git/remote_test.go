@@ -272,3 +272,65 @@ func TestFetchFromAClosedPortIsConnectionRefused(t *testing.T) {
 	_, err := b.Fetch(ctx, "http://127.0.0.1:1/nothing.git", syncRef, fetchedRef)
 	wantCode(t, err, CodeConnectionRefused)
 }
+
+// FetchAll mirrors a family of refs: what the remote has under the prefix
+// arrives, and what it no longer has goes, so the inbox branches of
+// ADR-0024 are read as the remote holds them. An empty commit in Push
+// deletes the ref, under the same lease.
+func TestFetchAllMirrorsAFamilyOfRefsAndAnEmptyPushDeletes(t *testing.T) {
+	remote := newBare(t)
+	a, b := newRepo(t), newRepo(t)
+	one := commit(t, a, map[string][]byte{"issues/t-1.json": []byte("one")})
+	two := commit(t, a, map[string][]byte{"issues/t-2.json": []byte("two")})
+	for name, c := range map[string]string{"x": one, "y": two} {
+		if err := a.Push(ctx, remote, c, "refs/heads/tess/inbox/"+name, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := b.FetchAll(ctx, remote, "refs/heads/tess/inbox/", "refs/x/remotes/origin/inbox/"); err != nil {
+		t.Fatal(err)
+	}
+	refs, err := b.Refs(ctx, "refs/x/remotes/origin/inbox/")
+	if err != nil || len(refs) != 2 || refs["refs/x/remotes/origin/inbox/x"] != one || refs["refs/x/remotes/origin/inbox/y"] != two {
+		t.Fatalf("Refs = %v, %v", refs, err)
+	}
+
+	// Deleting with a stale lease is the remote having moved.
+	if err := a.Push(ctx, remote, "", "refs/heads/tess/inbox/x", two); !errors.Is(err, ErrRemoteMoved) {
+		t.Errorf("delete with a stale lease: %v, want ErrRemoteMoved", err)
+	}
+	if err := a.Push(ctx, remote, "", "refs/heads/tess/inbox/x", one); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.FetchAll(ctx, remote, "refs/heads/tess/inbox/", "refs/x/remotes/origin/inbox/"); err != nil {
+		t.Fatal(err)
+	}
+	refs, _ = b.Refs(ctx, "refs/x/remotes/origin/inbox/")
+	if len(refs) != 1 || refs["refs/x/remotes/origin/inbox/y"] != two {
+		t.Errorf("after the delete, Refs = %v; want y alone", refs)
+	}
+
+	// Nothing under the prefix is not an error.
+	if err := a.Push(ctx, remote, "", "refs/heads/tess/inbox/y", two); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.FetchAll(ctx, remote, "refs/heads/tess/inbox/", "refs/x/remotes/origin/inbox/"); err != nil {
+		t.Fatal(err)
+	}
+	if refs, _ = b.Refs(ctx, "refs/x/remotes/origin/inbox/"); len(refs) != 0 {
+		t.Errorf("after deleting every inbox, Refs = %v", refs)
+	}
+}
+
+func TestParentsReadsACommitsParents(t *testing.T) {
+	a := newRepo(t)
+	root := commit(t, a, map[string][]byte{"a": []byte("1")})
+	child := commit(t, a, map[string][]byte{"b": []byte("2")}, root)
+	if got, err := a.Parents(ctx, root); err != nil || len(got) != 0 {
+		t.Errorf("Parents(root) = %v, %v; want none", got, err)
+	}
+	if got, err := a.Parents(ctx, child); err != nil || len(got) != 1 || got[0] != root {
+		t.Errorf("Parents(child) = %v, %v; want [%s]", got, err, root)
+	}
+}

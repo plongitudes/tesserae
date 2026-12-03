@@ -76,6 +76,11 @@ type Options struct {
 	// NoPrompt keeps git from asking for a password on the terminal: for
 	// a caller with no terminal, such as the session-start hook.
 	NoPrompt bool
+	// Restricted says this copy's remote lets through a push of a branch
+	// and nothing else, as the GitHub proxy of a Claude Code cloud session
+	// does (ADR-0024). The sync then sends its snapshot on an inbox branch
+	// instead of pushing the sync ref, and folds no inboxes itself.
+	Restricted bool
 }
 
 // Result is what a sync did (acceptance/README.md, "Sync output").
@@ -88,4 +93,20 @@ type Result struct {
 	// from the remote's snapshot, with Prefix (sync.md, "Command surface").
 	Initialized bool
 	Prefix      string
+	// Inbox is the branch a restricted copy sent on, under tess/inbox/;
+	// "" for a copy that pushed the sync ref (ADR-0024).
+	Inbox string
+	// Inboxes are the inboxes this sync folded into the sync ref, in the
+	// order they were folded.
+	Inboxes []Folded
+}
+
+// Folded is one inbox a sync folded (ADR-0024): the branch's name under
+// tess/inbox/, and whether the branch was then removed from the remote. It
+// is left when its sender pushed again meanwhile, or the remote could not
+// be reached for the removal; the next sync folds it again, which changes
+// nothing, and removes it.
+type Folded struct {
+	Name    string
+	Removed bool
 }

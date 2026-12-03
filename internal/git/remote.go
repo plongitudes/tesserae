@@ -35,9 +35,25 @@ func (r Repo) Fetch(ctx context.Context, remote, ref, dst string) (bool, error) 
 	return false, unreachable(remote, f.stderr)
 }
 
+// FetchAll fetches every ref of the remote under src into the same name
+// under dst, and removes from under dst the ones the remote no longer has,
+// so that dst mirrors src: for the inbox branches of ADR-0024, which come
+// and go. Both are ref prefixes ending in a slash. A remote with nothing
+// under src is not an error and leaves nothing under dst.
+func (r Repo) FetchAll(ctx context.Context, remote, src, dst string) error {
+	_, err := r.run(ctx, nil, "fetch", "--quiet", "--prune", "--no-tags", "--no-write-fetch-head", "--no-recurse-submodules",
+		"--end-of-options", remote, "+"+src+"*:"+dst+"*")
+	var f *failure
+	if errors.As(err, &f) {
+		return unreachable(remote, f.stderr)
+	}
+	return err
+}
+
 // Push pushes commit to the remote's ref, but only if the ref is still at
 // expected (--force-with-lease); an empty expected means the remote must
-// not have the ref yet. The errors: ErrRemoteMoved when the ref is
+// not have the ref yet. An empty commit deletes the ref, on the same
+// condition. The errors: ErrRemoteMoved when the ref is
 // somewhere else, CodePushRejected with git's reason when the remote
 // refuses the update, CodeOffline when the remote can't be reached. The
 // repository's pre-push hook does not run: this is not the user's push.

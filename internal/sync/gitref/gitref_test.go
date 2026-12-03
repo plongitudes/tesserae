@@ -407,3 +407,24 @@ func TestOpenReadsTheObjectFormatAndHashesWithIt(t *testing.T) {
 		t.Errorf("ids = %v, %v; want the sha256 blob hash", ids, err)
 	}
 }
+
+// An inbox branch is named for its sender, so a reader of the remote's
+// branches can tell whose it is, in characters a ref allows, plus the copy
+// ID that tells two copies with one actor apart (ADR-0024).
+func TestInboxNameIsTheActorMadeSafeAndTheCopyID(t *testing.T) {
+	for actor, want := range map[string]string{
+		"claude:ea365d5c": "claude-ea365d5c-k3x9",
+		"Tony Etienne":    "Tony-Etienne-k3x9",
+		"a/b..c.lock":     "a-b--c-lock-k3x9",
+		"-:-":             "copy-k3x9",
+		"":                "copy-k3x9",
+		"ci_bot":          "ci_bot-k3x9",
+	} {
+		if got := InboxName(actor, "k3x9"); got != want {
+			t.Errorf("InboxName(%q) = %q, want %q", actor, got, want)
+		}
+		if err := exec.Command("git", "check-ref-format", "refs/heads/tess/inbox/"+InboxName(actor, "k3x9")).Run(); err != nil {
+			t.Errorf("InboxName(%q) is not a valid ref name", actor)
+		}
+	}
+}

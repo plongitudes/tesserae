@@ -58,7 +58,7 @@ const timedOut = "timed out"
 func syncBeforeFacts(ctx context.Context, path string, now func() time.Time) string {
 	ctx, cancel := context.WithTimeout(ctx, syncDeadline)
 	defer cancel()
-	_, err := sync.Run(ctx, sync.Options{DBPath: path, Now: now, Actor: actor(ctx), NoPrompt: true})
+	_, err := sync.Run(ctx, sync.Options{DBPath: path, Now: now, Actor: actor(ctx), NoPrompt: true, Restricted: restricted()})
 	var refusal *tracker.Error
 	switch {
 	case err == nil:
@@ -169,7 +169,9 @@ error; ` + "`tess sync`" + ` says more. Prints nothing where there is no databas
 			Long: `Leave a sync running at the end of a session.
 
 Starts ` + "`tess sync`" + ` on its own, with its output discarded, and exits at once
-without waiting for it. Does nothing where there is no database.`,
+without waiting for it. Does nothing where there is no database. In a Claude
+Code cloud session (CLAUDE_CODE_REMOTE is true) it runs the sync and waits,
+since the machine may not outlive the session.`,
 			Example: `  tess hook session-end`,
 			Args:    cobra.NoArgs,
 			RunE: func(cmd *cobra.Command, args []string) error {
@@ -182,7 +184,11 @@ without waiting for it. Does nothing where there is no database.`,
 }
 
 // sessionEnd starts `tess sync` detached and does not wait for it. What
-// the sync did is in sync.last_result, for the next session's facts.
+// the sync did is in sync.last_result, for the next session's facts. In a
+// cloud session the sync runs here and now instead: the machine may be
+// gone a moment after the session, and a detached process with it, so the
+// inbox of ADR-0024 would never leave; the hook's own timeout bounds the
+// wait.
 func sessionEnd(ctx context.Context) {
 	path, err := databasePath(ctx)
 	if err != nil {
@@ -190,6 +196,14 @@ func sessionEnd(ctx context.Context) {
 	}
 	if _, err := os.Stat(path); err != nil {
 		return // no database: nothing to sync
+	}
+	if restricted() {
+		now, err := clock()
+		if err != nil {
+			return
+		}
+		_, _ = sync.Run(ctx, sync.Options{DBPath: path, Now: now, Actor: actor(ctx), NoPrompt: true, Restricted: true})
+		return
 	}
 	program, err := os.Executable()
 	if err != nil {

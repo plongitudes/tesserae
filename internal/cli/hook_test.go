@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -236,6 +237,24 @@ func TestHookSessionEndLeavesASyncRunningAndSaysNothing(t *testing.T) {
 	quiet(t, "in a repository", end())
 	if len(detached) != 1 || strings.Join(detached[0], " ") != "sync" {
 		t.Errorf("started %v, want one `sync`", detached)
+	}
+}
+
+// In a cloud session the sync runs in the hook itself (ADR-0024): the
+// machine may not outlive the session, so nothing is left running.
+func TestHookSessionEndInACloudSessionSyncsAndWaits(t *testing.T) {
+	root := copies(t, "cloud")
+	inCopy(t, root, "cloud", "2026-01-01T00:00:00Z")
+	t.Setenv("CLAUDE_CODE_REMOTE", "true")
+	newID(t, "From the cloud")
+	detached = nil
+	quiet(t, "in a cloud session", tessIn(t, `{"reason":"other"}`, "hook", "session-end"))
+	if len(detached) != 0 {
+		t.Errorf("started %v in a cloud session", detached)
+	}
+	out, err := exec.Command("git", "-C", filepath.Join(root, "remote.git"), "for-each-ref", "--format=%(refname)", "refs/heads/tess/inbox/").Output()
+	if err != nil || !strings.HasPrefix(strings.TrimSpace(string(out)), "refs/heads/tess/inbox/tester-") {
+		t.Errorf("after the hook, the remote's inbox branches are %q, %v", out, err)
 	}
 }
 

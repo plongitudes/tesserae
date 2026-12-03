@@ -146,9 +146,23 @@ func initialiseFrom(ctx context.Context, o Options, transport *gitref.Transport)
 }
 
 // exchange is the sync under the lock: up to pushAttempts rounds of load,
-// fetch, merge and push, then the two local writes.
+// fetch, merge and push, then the two local writes. A restricted copy
+// pushes to its inbox branch instead of the sync ref, and its local ref
+// follows the remote's snapshot, not its own: what it sent is not agreed
+// until an unrestricted copy folds it, so until then its own changes stay
+// new against the LKG and every inbox it sends carries all of them
+// (ADR-0024). An unrestricted copy folds the remote's inboxes into its
+// merge before pushing, and removes each once the sync is through.
 func exchange(ctx context.Context, o Options, s settings, transport *gitref.Transport) (*Result, error) {
 	at := o.Now()
+	var inbox string
+	if o.Restricted {
+		copy, err := copyID(ctx, o.DBPath)
+		if err != nil {
+			return nil, err
+		}
+		inbox = gitref.InboxName(o.Actor, copy)
+	}
 	var again error
 	for attempt := 0; attempt < pushAttempts; attempt++ {
 		ours, err := Load(ctx, o.DBPath)
@@ -178,6 +192,19 @@ func exchange(ctx context.Context, o Options, s settings, transport *gitref.Tran
 		if err != nil {
 			return nil, err
 		}
+		var inboxes []gitref.Inbox
+		if !o.Restricted {
+			if inboxes, err = transport.Inboxes(ctx); err != nil {
+				return nil, err
+			}
+			for _, in := range inboxes {
+				var more []Resolution
+				if merged, more, err = fold(merged, in); err != nil {
+					return nil, err
+				}
+				resolved = append(resolved, more...)
+			}
+		}
 
 		files := merged.Files()
 		result := &Result{
@@ -187,6 +214,10 @@ func exchange(ctx context.Context, o Options, s settings, transport *gitref.Tran
 			Resolved: resolved,
 			DryRun:   o.DryRun,
 			Prefix:   merged.Config.Prefix,
+			Inbox:    inbox,
+		}
+		for _, in := range inboxes {
+			result.Inboxes = append(result.Inboxes, Folded{Name: in.Name})
 		}
 		if o.DryRun {
 			return result, nil
@@ -195,9 +226,12 @@ func exchange(ctx context.Context, o Options, s settings, transport *gitref.Tran
 		// 3. Push, unless the remote already holds exactly this.
 		commit := theirsTree.Commit
 		if !theirsTree.Present() || !sameFiles(theirsTree.Files, files) {
-			commit, err = transport.Push(ctx, lkgTree, theirsTree, files, gitref.Commit{
-				Actor: o.Actor, When: at, Message: "tess sync: " + result.Summary() + "\n",
-			})
+			message := gitref.Commit{Actor: o.Actor, When: at, Message: "tess sync: " + result.Summary() + "\n"}
+			if o.Restricted {
+				_, err = transport.PushInbox(ctx, inbox, theirsTree, files, message)
+			} else {
+				commit, err = transport.Push(ctx, lkgTree, theirsTree, files, message)
+			}
 			if errors.Is(err, gitref.ErrRemoteMoved) {
 				again = err
 				continue
@@ -213,8 +247,17 @@ func exchange(ctx context.Context, o Options, s settings, transport *gitref.Tran
 		} else if err != nil {
 			return nil, err
 		}
-		if err := transport.Advance(ctx, lkgTree, commit); err != nil {
-			return nil, err
+		if commit != "" {
+			// A restricted copy with no remote snapshot yet has nothing
+			// agreed to move its ref to.
+			if err := transport.Advance(ctx, lkgTree, commit); err != nil {
+				return nil, err
+			}
+		}
+		for i, in := range inboxes {
+			// The sync is through; an inbox left behind is folded again
+			// next time, to the same result.
+			result.Inboxes[i].Removed = transport.RemoveInbox(ctx, in) == nil
 		}
 		return result, nil
 	}
@@ -230,6 +273,26 @@ func exchange(ctx context.Context, o Options, s settings, transport *gitref.Tran
 		Message: fmt.Sprintf("the remote %s moved %d times in a row while this sync tried to push", transport.Remote(), pushAttempts),
 		Hint:    "other copies are syncing at the same time; run `tess sync` again",
 	}
+}
+
+// fold merges an inbox into the snapshot merged so far: a three-way merge
+// like any other, with the inbox's base, the remote snapshot its sender
+// merged against, in the LKG's place (ADR-0024). Folding one twice changes
+// nothing, since the inbox's events are already in the union and its units
+// compare equal, which is what lets two copies fold the same inbox at once.
+func fold(merged *Snapshot, in gitref.Inbox) (*Snapshot, []Resolution, error) {
+	base, err := snapshotOf(in.Base)
+	if err != nil {
+		return nil, nil, fmt.Errorf("the base of inbox %s: %w", in.Name, err)
+	}
+	sent, err := snapshotOf(in.Tree)
+	if err != nil {
+		return nil, nil, fmt.Errorf("inbox %s: %w", in.Name, err)
+	}
+	if sent.Config.Format != Format {
+		return nil, nil, formatUnsupported(sent.Config.Format)
+	}
+	return Merge(base, merged, sent)
 }
 
 // snapshotOf parses the tree a ref points at; a ref that does not exist is
@@ -320,12 +383,20 @@ func sameFiles(a, b map[string][]byte) bool {
 // carries.
 func (r *Result) Summary() string {
 	switch {
-	case r.Fetched == 0 && r.Pushed == 0 && len(r.Resolved) == 0:
+	case r.Fetched == 0 && r.Pushed == 0 && len(r.Resolved) == 0 && len(r.Inboxes) == 0:
 		return "up to date"
 	case r.DryRun:
 		line := fmt.Sprintf("would push %d", r.Pushed)
+		if r.Inbox != "" && r.Pushed > 0 {
+			line += " to inbox " + r.Inbox
+		}
 		if r.Fetched > 0 {
 			line += fmt.Sprintf(", would fetch %d", r.Fetched)
+		}
+		if n := len(r.Inboxes); n == 1 {
+			line += ", would fold 1 inbox"
+		} else if n > 1 {
+			line += fmt.Sprintf(", would fold %d inboxes", n)
 		}
 		return line
 	}
@@ -334,8 +405,16 @@ func (r *Result) Summary() string {
 		noun = "issue"
 	}
 	line := fmt.Sprintf("fetched %d %s, pushed %d", r.Fetched, noun, r.Pushed)
+	if r.Inbox != "" && r.Pushed > 0 {
+		line += " to inbox " + r.Inbox
+	}
 	if n := len(r.Resolved); n > 0 {
 		line += fmt.Sprintf(", resolved %d", n)
+	}
+	if n := len(r.Inboxes); n == 1 {
+		line += ", folded 1 inbox"
+	} else if n > 1 {
+		line += fmt.Sprintf(", folded %d inboxes", n)
 	}
 	return line
 }

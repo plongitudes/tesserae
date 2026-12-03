@@ -1,0 +1,92 @@
+# A restricted copy (ADR-0024): CLAUDE_CODE_REMOTE=true, as in a Claude Code
+# cloud session whose GitHub proxy pushes branches and nothing else. It sends
+# its snapshot on tess/inbox/ACTOR-COPY; the laptop's next sync folds the
+# branch into the issues and deletes it.
+
+exec git init -q --bare remote.git
+exec git init -q laptop
+exec git init -q cloud
+cd laptop
+exec git remote add origin $WORK/remote.git
+exec tess init --prefix t
+capture A -- tess create 'From the laptop' --json
+exec tess sync
+stdout 'fetched 0 issues, pushed 1'
+
+# The cloud copy needs no init: the first sync builds it from the remote.
+cd ../cloud
+exec git remote add origin $WORK/remote.git
+env CLAUDE_CODE_REMOTE=true
+env TESS_ACTOR=claude:ea365d5c
+env TESS_NOW=2026-01-01T00:01:00Z
+exec tess sync --json
+json stdout .initialized true
+json stdout .fetched 1
+json stdout .pushed 0
+json stdout .inboxes []
+exec tess show $A --json
+json stdout .title 'From the laptop'
+# Nothing of its own to send yet: no branch on the remote.
+exec git -C ../remote.git for-each-ref refs/heads/tess/inbox/
+! stdout .
+
+# With a change, the sync sends an inbox and leaves the sync ref alone.
+capture B -- tess create 'From the cloud' --json
+exec git -C ../remote.git rev-parse refs/tess/sync
+cp stdout agreed
+exec tess sync
+stdout '^fetched 0 issues, pushed 1 to inbox claude-ea365d5c-[0-9a-z]{4}$'
+! stderr .
+exec tess sync --json
+json stdout .pushed 1
+exec git -C ../remote.git for-each-ref --format=%(refname) refs/heads/tess/inbox/
+stdout '^refs/heads/tess/inbox/claude-ea365d5c-[0-9a-z]{4}$'
+exec git -C ../remote.git rev-parse refs/tess/sync
+cmp stdout agreed
+# The inbox's parent is the snapshot it merged against.
+exec git -C ../remote.git for-each-ref --format=%(parent) refs/heads/tess/inbox/
+cmp stdout agreed
+# A dry run names the inbox and sends nothing new.
+env TESS_NOW=2026-01-01T00:02:00Z
+exec tess update $B --notes 'Dry'
+exec tess sync --dry-run
+stdout '^would push 1 to inbox claude-ea365d5c-'
+
+# The laptop folds it, removes the branch, and has the issue.
+cd ../laptop
+env CLAUDE_CODE_REMOTE=
+env TESS_ACTOR=
+env TESS_NOW=2026-01-01T00:03:00Z
+exec tess sync
+stdout '^fetched 1 issue, pushed 1, folded 1 inbox$'
+stderr '^folded inbox claude-ea365d5c-[0-9a-z]{4}$'
+exec tess show $B --json
+json stdout .title 'From the cloud'
+exec git -C ../remote.git for-each-ref refs/heads/tess/inbox/
+! stdout .
+exec tess sync --json
+json stdout .inbox null
+json stdout .inboxes []
+
+# After the fold, the cloud copy finds its work agreed and sends nothing.
+cd ../cloud
+env CLAUDE_CODE_REMOTE=true
+env TESS_NOW=2026-01-01T00:04:00Z
+exec tess sync --json
+json stdout .fetched 0
+json stdout .pushed 1
+# (pushed 1: the Dry note above, not yet folded.)
+exec tess sync
+stdout 'pushed 1 to inbox'
+cd ../laptop
+env CLAUDE_CODE_REMOTE=
+env TESS_NOW=2026-01-01T00:05:00Z
+exec tess sync
+stdout 'folded 1 inbox'
+cd ../cloud
+env CLAUDE_CODE_REMOTE=true
+env TESS_NOW=2026-01-01T00:06:00Z
+exec tess sync
+stdout '^up to date$'
+exec git -C ../remote.git for-each-ref refs/heads/tess/inbox/
+! stdout .

@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -160,7 +161,7 @@ func TestSyncPushesThenIsUpToDate(t *testing.T) {
 	created(t, "Shared")
 
 	r := must(t, "sync", "--json")
-	want := `{"remote":"origin","fetched":0,"pushed":1,"dry_run":false,"initialized":false,"resolved":[]}` + "\n"
+	want := `{"remote":"origin","fetched":0,"pushed":1,"dry_run":false,"initialized":false,"resolved":[],"inbox":null,"inboxes":[]}` + "\n"
 	if r.stdout != want || r.stderr != "" {
 		t.Errorf("stdout %q, stderr %q; want %q and nothing", r.stdout, r.stderr, want)
 	}
@@ -202,7 +203,7 @@ func TestSyncJSONCarriesTheResolutionAndNothingOnStderr(t *testing.T) {
 	r := must(t, "sync", "--json")
 	want := `{"remote":"origin","fetched":1,"pushed":1,"dry_run":false,"initialized":false,"resolved":[` +
 		`{"issue":"` + id + `","field":"title","kept":"From b","dropped":"From a","won":"remote","reason":"later",` +
-		`"kept_at":"2026-01-02T00:00:05Z","dropped_at":"2026-01-02T00:00:00Z"}]}` + "\n"
+		`"kept_at":"2026-01-02T00:00:05Z","dropped_at":"2026-01-02T00:00:00Z"}],"inbox":null,"inboxes":[]}` + "\n"
 	if r.stdout != want || r.stderr != "" {
 		t.Errorf("stdout:\n got %q\nwant %q\nstderr %q", r.stdout, want, r.stderr)
 	}
@@ -221,7 +222,7 @@ func TestSyncDryRunSaysWhatItWouldMoveAndMovesNothing(t *testing.T) {
 		t.Errorf("stdout %q, stderr %q", r.stdout, r.stderr)
 	}
 	r = must(t, "sync", "--dry-run", "--json")
-	want := `{"remote":"origin","fetched":1,"pushed":1,"dry_run":true,"initialized":false,"resolved":[]}` + "\n"
+	want := `{"remote":"origin","fetched":1,"pushed":1,"dry_run":true,"initialized":false,"resolved":[],"inbox":null,"inboxes":[]}` + "\n"
 	if r.stdout != want {
 		t.Errorf("stdout %q, want %q", r.stdout, want)
 	}
@@ -350,5 +351,70 @@ func TestAFailedSyncIsARefusalWithItsCodeAndHint(t *testing.T) {
 	r := tess(t, "sync")
 	if r.code != 1 || r.stdout != "" || !strings.HasPrefix(r.stderr, "error: ") || strings.Contains(r.stderr, "usage:") {
 		t.Errorf("exit %d, stdout %q, stderr %q", r.code, r.stdout, r.stderr)
+	}
+}
+
+// In a cloud session (ADR-0024) a sync sends on an inbox branch named for
+// the actor, says so, and another copy's sync folds it and says that.
+func TestSyncInACloudSessionSendsAnInbox(t *testing.T) {
+	root := copies(t, "laptop", "cloud")
+	inCopy(t, root, "laptop", "2026-01-01T00:00:00Z")
+	must(t, "sync")
+
+	inCopy(t, root, "cloud", "2026-01-01T00:01:00Z")
+	t.Setenv("CLAUDE_CODE_REMOTE", "true")
+	t.Setenv("TESS_ACTOR", "claude:ea365d5c")
+	id := newID(t, "From the cloud")
+	r := must(t, "sync")
+	if !regexp.MustCompile(`^fetched 0 issues, pushed 1 to inbox claude-ea365d5c-[0-9a-z]{4}\n$`).MatchString(r.stdout) || r.stderr != "" {
+		t.Errorf("stdout %q, stderr %q", r.stdout, r.stderr)
+	}
+	// Until it is folded, the inbox carries everything since the base, so
+	// a second sync sends the same issue again and counts it again.
+	got := ok[object](t, "sync", "--json")
+	inbox, _ := got["inbox"].(string)
+	if !strings.HasPrefix(inbox, "claude-ea365d5c-") || got["pushed"] != 1.0 || len(got["inboxes"].([]any)) != 0 {
+		t.Errorf("the cloud copy's second sync says %v", got)
+	}
+	out, err := exec.Command("git", "-C", filepath.Join(root, "remote.git"), "for-each-ref", "--format=%(refname)", "refs/heads/tess/inbox/").Output()
+	if err != nil || strings.TrimSpace(string(out)) != "refs/heads/tess/inbox/"+inbox {
+		t.Errorf("the remote's inbox branches: %q, %v; want %s", out, err, inbox)
+	}
+
+	inCopy(t, root, "laptop", "2026-01-01T00:02:00Z")
+	t.Setenv("CLAUDE_CODE_REMOTE", "")
+	t.Setenv("TESS_ACTOR", "")
+	r = must(t, "sync")
+	if want := "fetched 1 issue, pushed 1, folded 1 inbox\n"; r.stdout != want || r.stderr != "folded inbox "+inbox+"\n" {
+		t.Errorf("stdout %q, stderr %q; want %q and the folded line", r.stdout, r.stderr, want)
+	}
+	if title := ok[object](t, "show", id)["title"]; title != "From the cloud" {
+		t.Errorf("after the fold, the issue reads %v", title)
+	}
+	got = ok[object](t, "sync", "--json")
+	if got["inbox"] != nil || len(got["inboxes"].([]any)) != 0 {
+		t.Errorf("an unrestricted copy with nothing to fold says %v", got)
+	}
+	if out, _ := exec.Command("git", "-C", filepath.Join(root, "remote.git"), "for-each-ref", "refs/heads/tess/inbox/").Output(); len(out) != 0 {
+		t.Errorf("the inbox branch is still there:\n%s", out)
+	}
+}
+
+func TestSyncJSONCarriesTheFoldedInboxes(t *testing.T) {
+	root := copies(t, "laptop", "cloud")
+	inCopy(t, root, "cloud", "2026-01-01T00:01:00Z")
+	t.Setenv("CLAUDE_CODE_REMOTE", "true")
+	newID(t, "From the cloud")
+	must(t, "sync")
+	inCopy(t, root, "laptop", "2026-01-01T00:02:00Z")
+	t.Setenv("CLAUDE_CODE_REMOTE", "")
+	got := ok[object](t, "sync", "--json")
+	folded, _ := got["inboxes"].([]any)
+	if len(folded) != 1 {
+		t.Fatalf("inboxes = %v", got["inboxes"])
+	}
+	in := folded[0].(map[string]any)
+	if in["removed"] != true || !strings.HasPrefix(in["name"].(string), "tester-") {
+		t.Errorf("folded = %v; want tester-XXXX, removed", in)
 	}
 }
