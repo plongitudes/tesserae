@@ -1,0 +1,1 @@
+for mac and linux at least, for bash, sh, zsh, fish, csh, and tcsh, ask the user if they'd like tess to add an alias to the appropriate location for 't' to invoke tess (to facilitate calling tess often)

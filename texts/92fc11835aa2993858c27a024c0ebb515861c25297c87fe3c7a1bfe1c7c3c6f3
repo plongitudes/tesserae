@@ -1,0 +1,8 @@
+- Actor for merge-written events: tess:merge (const MergeActor in internal/sync/structure.go), shaped like claude:<session> so it is plainly not a person.
+- Event: same issue, attr and changed_at as the dropped link's add event; old value the other end, new value null. ID = the add's ULID with its first random byte stepped up (+2^72, carrying into the time bits), so it sorts right after the add and is identical on every copy. Not +1: nextULID hands a stuck clock prev+1, so that would collide. Not a hash: could sort before the add. Non-ULID ID gets '~' appended.
+- Snapshot times stay whole seconds; ms granularity was weighed and declined here (one constant, but it rewrites every snapshot blob and changes the documented format, and buys nothing since the ID orders same-second events).
+- A drop with no add event (only a hand-broken LKG) is reported, not recorded, as before.
+- The making copy's next merge sees the removal as the other side's new event and drops the link silently: settle() reports only two-sided conflicts, so no second 'cycle' line. sync.txtar asserts '! stderr .' and the history.
+- Simulator: new checkMergeEvents requires every tess:merge event to match a reported cycle resolution and records it as seen; the 'cycle' excuse in checkLatestEventWins is gone. 150-run random batch also run.
+- Idempotent across copies: merging two independent merges of the same drop yields one event (TestTwoMergesThatDropOneLinkWriteOneEvent); matters for ADR-0024 inbox folding too.
+- No snapshot format bump: an older reader sees one more ordinary event.
