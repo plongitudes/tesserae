@@ -108,7 +108,7 @@ func TestSetupClaudeWritesTheSkillAndTheSettings(t *testing.T) {
 	}
 	wantStart := []any{object{
 		"matcher": "startup|resume|compact",
-		"hooks":   []any{object{"type": "command", "command": "command -v tess >/dev/null 2>&1 && tess hook session-start || true"}},
+		"hooks":   []any{object{"type": "command", "command": startCommand}},
 	}}
 	wantEnd := []any{object{
 		"hooks": []any{object{"type": "command", "command": "command -v tess >/dev/null 2>&1 && tess hook session-end || true"}},
@@ -282,7 +282,7 @@ func TestSetupClaudeReplacesAnOutOfDateOrDoubledHook(t *testing.T) {
 	}
 
 	s := settings(t)
-	wantStart := []string{"echo mine", "command -v tess >/dev/null 2>&1 && tess hook session-start || true"}
+	wantStart := []string{"echo mine", startCommand}
 	if got := hookCommands(t, s, "SessionStart"); !reflect.DeepEqual(got, wantStart) {
 		t.Errorf("SessionStart commands are %q, want %q", got, wantStart)
 	}
@@ -422,4 +422,37 @@ func TestSetupClaudePlainOutputNamesEachFile(t *testing.T) {
 	wantPlain(t, tess(t, "setup", "claude", "--check"), skillFile+": current", settingsFile+": current")
 	wantPlain(t, tess(t, "setup", "claude", "--remove"), skillFile+": tess removed", settingsFile+": tess removed")
 	wantPlain(t, tess(t, "setup", "claude", "--remove"), skillFile+": nothing to remove", settingsFile+": nothing to remove")
+}
+
+// startCommand is the SessionStart hook as setup writes it: the cloud
+// install (tess-4v5) and then the guarded hook.
+const startCommand = cloudInstall + "command -v tess >/dev/null 2>&1 && tess hook session-start || true"
+
+func TestTheSessionStartHookInstallsTessInACloudSessionThatLacksIt(t *testing.T) {
+	// tess-4v5: the install is shell in the hook command, since it runs
+	// before tess can. It is gated on the cloud variable and a missing tess,
+	// installs the latest tess with go, puts GOPATH/bin on the PATH for the
+	// session through CLAUDE_ENV_FILE, and on failure says so in one line and
+	// still exits 0. The behaviour under sh is checked by hand; here the
+	// pieces, so that a careless edit shows.
+	for _, want := range []string{
+		`[ "$CLAUDE_CODE_REMOTE" = true ] && ! command -v tess`,
+		`go install github.com/plongitudes/tesserae/cmd/tess@latest`,
+		`PATH="$(go env GOPATH)/bin:$PATH"`,
+		`>>"$CLAUDE_ENV_FILE"`,
+		`echo "tess is not installed: go install failed`,
+	} {
+		if !strings.Contains(startCommand, want) {
+			t.Errorf("SessionStart command lacks %q", want)
+		}
+	}
+	if !strings.HasSuffix(startCommand, "command -v tess >/dev/null 2>&1 && tess hook session-start || true") {
+		t.Errorf("SessionStart command doesn't end in the guarded hook: %q", startCommand)
+	}
+	// SessionEnd installs nothing: tess that was not there at the start is
+	// not going to be there at the end, and the session is over anyway.
+	end := agentHooks[1].group().values["hooks"].([]any)[0].(*jsonObject).values["command"].(string)
+	if strings.Contains(end, "go install") {
+		t.Errorf("SessionEnd command installs tess: %q", end)
+	}
 }

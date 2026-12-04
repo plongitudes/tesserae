@@ -18,10 +18,10 @@ Standing context is ~150–250 tokens, against 1–2k for the old `bd prime`.
 
 ## Not used (recommended against or not useful for tess)
 
-An MCP server (a CLI is cheaper and pipeable); a `CLAUDE.md` block; output styles; a subagent; Stop, UserPromptSubmit, and PreCompact hooks. A plugin may come later as a second install channel for local-only use; it doesn't load in cloud sessions, which are deferred anyway ([ADR-0004](0004-sync-over-unchecked-out-git-ref.md)).
+An MCP server (a CLI is cheaper and pipeable); a `CLAUDE.md` block; output styles; a subagent; Stop, UserPromptSubmit, and PreCompact hooks. A plugin may come later as a second install channel for local-only use; it doesn't load in cloud sessions, which were deferred when this was written and are now handled by [ADR-0024](0024-cloud-inbox-branch.md).
 
 ## Scope notes
 
-- Installing the `tess` binary on machines is out of scope; the user handles it.
+- Installing the `tess` binary on machines is out of scope; the user handles it. Amended 2026-12-03 (tess-4v5): one exception, a Claude Code cloud session, which has Go and no tess and where nothing but the hook command itself runs before tess could. The SessionStart hook command installs tess there with `go install` when it is missing, puts it on the session's PATH through `CLAUDE_ENV_FILE`, and on failure prints one line and lets the session go on. The environment's setup script stays the recommended place to install it.
 - Hooks fail quietly: if `tess` is missing, or sync is slow or offline, the session starts normally with at most one line saying so.
 - No `AGENTS.md` mention for other agents.

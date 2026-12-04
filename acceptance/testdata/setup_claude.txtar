@@ -23,6 +23,8 @@ json .claude/settings.json .permissions.allow has 'Bash(npm test)'
 json .claude/settings.json .permissions.allow has 'Bash(tess *)'
 grep SessionStart .claude/settings.json
 grep SessionEnd .claude/settings.json
+# The SessionStart hook installs tess in a cloud session that lacks it (tess-4v5).
+grep 'CLAUDE_CODE_REMOTE.*go install github.com/plongitudes/tesserae/cmd/tess@latest.*tess hook session-start' .claude/settings.json
 json .claude/settings.json .env.KEEP_ME yes
 
 # Idempotent: running again changes nothing and never duplicates hooks.

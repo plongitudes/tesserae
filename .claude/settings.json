@@ -11,7 +11,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v tess >/dev/null 2>&1 && tess hook session-start || true"
+            "command": "if [ \"$CLAUDE_CODE_REMOTE\" = true ] && ! command -v tess >/dev/null 2>&1; then if go install github.com/plongitudes/tesserae/cmd/tess@latest >/dev/null 2>&1; then PATH=\"$(go env GOPATH)/bin:$PATH\"; [ -n \"$CLAUDE_ENV_FILE\" ] && echo \"export PATH=\\\"$(go env GOPATH)/bin:\\$PATH\\\"\" >>\"$CLAUDE_ENV_FILE\"; else echo \"tess is not installed: go install failed, so issues are not tracked this session.\"; fi; fi; command -v tess >/dev/null 2>&1 && tess hook session-start || true"
           }
         ]
       }

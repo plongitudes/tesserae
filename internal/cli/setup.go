@@ -38,22 +38,50 @@ var skillText []byte
 // first would leave a variant beside tess's own, the second is a key Claude
 // Code's settings don't define and a hand copy loses.
 type agentHook struct {
-	event   string
-	matcher string // which sessions it runs for; none means all
-	run     string // the tess command; also how tess knows the hook is its own
+	event    string
+	matcher  string // which sessions it runs for; none means all
+	run      string // the tess command; also how tess knows the hook is its own
+	installs bool   // in a cloud session without tess, install it first
 }
 
 var agentHooks = []agentHook{
-	{event: "SessionStart", matcher: "startup|resume|compact", run: "tess hook session-start"},
+	{event: "SessionStart", matcher: "startup|resume|compact", run: "tess hook session-start", installs: true},
 	{event: "SessionEnd", run: "tess hook session-end"},
 }
+
+// cloudInstall is the shell that puts tess on a Claude Code cloud session
+// that lacks it (tess-4v5, 2026-12-03). The cloud image has Go, and the
+// module proxy and GitHub are on its default network allowlist, but no tess;
+// a SessionStart hook is the one thing in the repository that runs there
+// before tess can, so the install has to be shell in the hook command and
+// not a tess command. It is in the same command as the hook, not a hook of
+// its own, because SessionStart hooks run in parallel and a separate one
+// would race the hook that needs the binary. `go install` lands in
+// $(go env GOPATH)/bin; that goes on this command's PATH for the hook that
+// follows, and, through CLAUDE_ENV_FILE (Claude Code's way for a SessionStart
+// hook to set the session's variables), on the PATH of every later Bash
+// command. A failed install prints one fact to stdout, which the agent
+// reads, and the session goes on untracked: a hook cannot and should not
+// stop a session over issue tracking. The environment's setup script, which
+// is cached across sessions, is the recommended route; this is the fallback
+// for an environment nobody set one up for. @latest rather than a pinned
+// version: the snapshot's format number refuses an incompatible pairing.
+const cloudInstall = `if [ "$CLAUDE_CODE_REMOTE" = true ] && ! command -v tess >/dev/null 2>&1; then ` +
+	`if go install github.com/plongitudes/tesserae/cmd/tess@latest >/dev/null 2>&1; then ` +
+	`PATH="$(go env GOPATH)/bin:$PATH"; ` +
+	`[ -n "$CLAUDE_ENV_FILE" ] && echo "export PATH=\"$(go env GOPATH)/bin:\$PATH\"" >>"$CLAUDE_ENV_FILE"; ` +
+	`else echo "tess is not installed: go install failed, so issues are not tracked this session."; fi; fi; `
 
 // group is the hook as it stands in the settings. The command is wrapped so
 // that a machine without tess starts and ends its sessions quietly.
 func (h agentHook) group() *jsonObject {
 	hook := newJSONObject()
 	hook.set("type", "command")
-	hook.set("command", "command -v tess >/dev/null 2>&1 && "+h.run+" || true")
+	command := "command -v tess >/dev/null 2>&1 && " + h.run + " || true"
+	if h.installs {
+		command = cloudInstall + command
+	}
+	hook.set("command", command)
 	group := newJSONObject()
 	if h.matcher != "" {
 		group.set("matcher", h.matcher)
@@ -390,6 +418,13 @@ It writes two files at the top of the worktree, meant to be committed:
   .claude/skills/tess/SKILL.md   how to work with tess, loaded when needed
   .claude/settings.json          a Bash(tess *) allow rule, and SessionStart and
                                  SessionEnd hooks that run ` + "`tess hook ...`" + `
+
+Both hooks do nothing on a machine without tess. The SessionStart hook has
+one exception: in a Claude Code cloud session (CLAUDE_CODE_REMOTE=true),
+which has Go but no tess, it first runs ` + "`go install`" + ` for the latest tess and
+puts it on the session's PATH. If that fails it prints one line saying so
+and the session goes on without issue tracking. Installing tess in the
+environment's setup script is faster, since that is cached between sessions.
 
 Everything else in settings.json is kept. Running it again changes nothing
 unless a file is missing or out of date. Any hook whose command runs
