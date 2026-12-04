@@ -1,0 +1,8 @@
+- The install is shell inside the SessionStart hook command (internal/cli/setup.go, cloudInstall), not a tess command: it runs before tess exists. Same command as the hook, not a separate hook, because SessionStart hooks run in parallel.
+- Gated on CLAUDE_CODE_REMOTE=true and no tess on PATH; outside cloud the command is the old guarded hook with a no-op prefix.
+- go install github.com/plongitudes/tesserae/cmd/tess@latest, output discarded; GOPATH/bin goes on the command's PATH and an export line is appended to $CLAUDE_ENV_FILE so later Bash commands see it. No GOBIN into a system directory.
+- Failure (no Go, no network, blocked proxy): one stdout line 'tess is not installed: go install failed, so issues are not tracked this session.', exit 0. A hook cannot cancel a session and should not.
+- @latest, not pinned: the snapshot format number refuses an incompatible pairing.
+- Rejected: a script file under .claude/hooks/ (more to write, check and remove; same bootstrap property); relying on the cloud environment's setup script alone (not in the repo, so tess cannot put it there; it stays the recommended, faster route in the docs).
+- Checked under sh with a fake go: no-op outside cloud, install + PATH export, failure line with exit 0, no go at all. Not yet verified in a real cloud session, same as ADR-0024's open points (proxy allows tess/inbox/* branches, SessionEnd fires).
+- Existing repos get the new hook by rerunning tess setup claude; it reports the old one as replaced. ADR-0019 scope notes amended; CHANGELOG, README, cli.md updated.
