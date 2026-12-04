@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	tsync "github.com/plongitudes/tesserae/internal/sync"
+	"github.com/plongitudes/tesserae/internal/tracker"
 )
 
 // check runs every invariant of acceptance/README.md, "The simulator", on a
@@ -19,6 +20,7 @@ func (w *world) check() {
 		snaps[i] = w.load(c)
 	}
 	w.checkConverged(snaps)
+	w.checkMergeEvents(snaps[0])
 	w.checkUnion(snaps[0])
 	w.checkLatestEventWins(snaps[0])
 	w.checkStructure(snaps[0])
@@ -68,6 +70,35 @@ func sameFiles(a, b map[string][]byte) bool {
 	return true
 }
 
+// The merge writes one kind of event (ADR-0022, amended 2026-12-03): the
+// removal of a link a cycle resolution dropped, by the merge actor, dated
+// as the dropped link's event. Each such event must match a cycle
+// resolution some sync reported; one that does is then an event the world
+// has seen, so the union and latest-event checks take it into account.
+func (w *world) checkMergeEvents(snap *tsync.Snapshot) {
+	w.t.Helper()
+	for id, ev := range snap.Events {
+		if ev.ChangedBy != tsync.MergeActor {
+			continue
+		}
+		matched := false
+		for _, r := range w.resolved {
+			if r.Reason == "cycle" && r.Issue == ev.IssueID && r.Field == ev.Attr && r.Dropped == ev.OldValue && ev.NewValue == nil && r.DroppedAt.Equal(ev.ChangedAt) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			w.fail("event %s by %s (%s %s → %s on %s) matches no cycle resolution", id, ev.ChangedBy, ev.Attr, jsonText(ev.OldValue), jsonText(ev.NewValue), ev.IssueID)
+		}
+		if _, seen := w.events[id]; !seen {
+			w.events[id] = recordedEvent{issue: ev.IssueID, ev: tracker.Event{
+				ID: ev.ID, ChangedAt: ev.ChangedAt, ChangedBy: ev.ChangedBy, Attr: ev.Attr, OldValue: ev.OldValue, NewValue: ev.NewValue,
+			}}
+		}
+	}
+}
+
 // Every event and comment any copy made is in the settled snapshot, and
 // the snapshot holds no event the simulator never saw.
 func (w *world) checkUnion(snap *tsync.Snapshot) {
@@ -90,7 +121,9 @@ func (w *world) checkUnion(snap *tsync.Snapshot) {
 }
 
 // Every unit of every issue holds the value its latest event anywhere gave
-// it, except units a resolution with reason retired or cycle named. Status
+// it, except units a resolution with reason retired named. A link dropped
+// for a cycle needs no excuse since 2026-12-03: the merge records its
+// removal (checkMergeEvents), which is then the unit's latest event. Status
 // and status_reason are one unit: the latest event of either sets both to
 // what the copy that made it held. A collection resolution names the
 // element on whichever side has it (a refused removal keeps the element
@@ -99,7 +132,7 @@ func (w *world) checkLatestEventWins(snap *tsync.Snapshot) {
 	w.t.Helper()
 	dropped := map[string]bool{}
 	for _, r := range w.resolved {
-		if r.Reason != "retired" && r.Reason != "cycle" {
+		if r.Reason != "retired" {
 			continue
 		}
 		switch r.Field {

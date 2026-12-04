@@ -47,9 +47,86 @@ func TestMergeDropsTheLaterOfTwoBlocksLinksThatCloseALoop(t *testing.T) {
 	wantBlockedBy(t, got, "t-y", "t-x")
 	wantBlockedBy(t, got, "t-x")
 	wantResolutions(t, res, cycleDrop("t-x", "blocked_by", "t-y", WonLocal))
-	// The dropped link's add event stays in the history (ADR-0022).
-	if len(got.Events) != 2 {
-		t.Errorf("merged events = %d, want both add events", len(got.Events))
+	// The dropped link's add event stays in the history, and the merge
+	// records the removal after it (ADR-0022, amended; tess-a7m).
+	if len(got.Events) != 3 {
+		t.Errorf("merged events = %d, want both add events and the removal", len(got.Events))
+	}
+	add := theirs.Events["ev0002b0"] // y blocks x, held on x, made on b
+	want := &Event{ID: "ev0002b0~", IssueID: "t-x", ChangedAt: add.ChangedAt, ChangedBy: MergeActor, Attr: "blocked_by", OldValue: "t-y", NewValue: nil}
+	if r := got.Events[want.ID]; !reflect.DeepEqual(r, want) {
+		t.Errorf("removal event = %+v, want %+v", r, want)
+	}
+	if !after(want, add) {
+		t.Errorf("the removal doesn't sort after the add")
+	}
+}
+
+func TestTheCopyThatMadeADroppedLinkLosesItSilentlyAtItsNextMerge(t *testing.T) {
+	// tess-a7m: before the removal event, the making copy still held the
+	// link with its add event on both sides, so the no-event fallback brought
+	// the link back for the structure pass to drop and report again.
+	lkg := snapOf(base("t-x"), base("t-y"))
+	ours, theirs := fork(t, lkg), fork(t, lkg)
+	block(ours, "a", "t-x", "t-y", 1)
+	block(theirs, "b", "t-y", "t-x", 2)
+	merged, _ := merge(t, lkg, ours, theirs)
+
+	// Copy a pushed ours and has it as its LKG; the remote now holds merged.
+	got, res := merge(t, ours, ours, merged)
+
+	wantBlockedBy(t, got, "t-x")
+	wantResolutions(t, res)
+	if len(got.Events) != 3 {
+		t.Errorf("merged events = %d, want the three of the first merge and no more", len(got.Events))
+	}
+}
+
+func TestTwoMergesThatDropOneLinkWriteOneEvent(t *testing.T) {
+	// Two unrestricted copies, or a restricted copy and the copy that folds
+	// its inbox (ADR-0024), can each drop the same link; the union must hold
+	// one removal, so its ID and contents depend on the add event only.
+	lkg := snapOf(base("t-x"), base("t-y"))
+	ours, theirs := fork(t, lkg), fork(t, lkg)
+	block(ours, "a", "t-x", "t-y", 1)
+	block(theirs, "b", "t-y", "t-x", 2)
+	first, _ := merge(t, lkg, ours, theirs)
+	second, _ := merge(t, lkg, theirs, ours)
+
+	got, _ := merge(t, lkg, first, second)
+	if len(got.Events) != 3 {
+		t.Errorf("merged events = %d, want one removal", len(got.Events))
+	}
+	if !reflect.DeepEqual(first.Events, second.Events) {
+		t.Errorf("the two merges wrote different events:\n%+v\n%+v", first.Events, second.Events)
+	}
+}
+
+func TestARemovalIDStepsTheAddsULIDAndSortsAfterIt(t *testing.T) {
+	l := link{"t-x", "blocked_by", "t-y"}
+	for _, tc := range []struct{ add, want string }{
+		// ULID: 10 characters of time, 16 of randomness. The first random
+		// byte is stepped, which is 2^72 IDs on, not one: the store hands a
+		// stuck clock the previous ID plus one.
+		{"01ARZ3NDEKTSV4RRFFQ69G5FAV", "01ARZ3NDEKTSV4RRFFQ69G5FAV"},
+		// A first random byte of 0xFF carries into the time: K steps to M
+		// (Crockford base 32 has no L), the byte's eight bits read 0 and the
+		// other 72 stay set.
+		{"01ARZ3NDEKZZZZZZZZZZZZZZZZ", "01ARZ3NDEM03ZZZZZZZZZZZZZZ"},
+		// Not a ULID: "~" sorts after every base-32 character.
+		{"ev0001a0", "ev0001a0~"},
+	} {
+		got := removal(&Event{ID: tc.add, ChangedAt: day(1)}, l)
+		if tc.add == "01ARZ3NDEKTSV4RRFFQ69G5FAV" {
+			// Worked out rather than written down: parse and compare.
+			if got.ID <= tc.add || len(got.ID) != len(tc.add) || got.ID[:10] != tc.add[:10] {
+				t.Errorf("removal of %s has ID %s", tc.add, got.ID)
+			}
+			continue
+		}
+		if got.ID != tc.want {
+			t.Errorf("removal of %s has ID %s, want %s", tc.add, got.ID, tc.want)
+		}
 	}
 }
 

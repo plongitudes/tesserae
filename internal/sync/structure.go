@@ -3,6 +3,8 @@ package sync
 import (
 	"slices"
 	"strings"
+
+	"github.com/oklog/ulid/v2"
 )
 
 // ReasonCycle is the Resolution.Reason of a link dropped to keep the
@@ -34,20 +36,30 @@ func (l link) compare(o link) int {
 	return strings.Compare(l.issue+"\x00"+l.field+"\x00"+l.other, o.issue+"\x00"+o.field+"\x00"+o.other)
 }
 
+// MergeActor is the changed_by of an event the merge itself writes: the
+// removal of a link the structure pass dropped (ADR-0022, amended
+// 2026-12-03). Shaped like the other actor names (claude:<session>) so it
+// is plainly not a person.
+const MergeActor = "tess:merge"
+
 // structure makes the merged issues satisfy the hierarchy rules a single
 // copy enforces (ADR-0016, ADR-0022): while a rule is broken, the latest of
-// the links that break it and are new since the LKG is dropped and reported.
-// It runs over every issue, retired ones too.
+// the links that break it and are new since the LKG is dropped, reported,
+// and recorded as a removal event. It runs over every issue, retired ones
+// too.
 //
-// A dropped link is reported twice in all: once by the copy whose merge
-// dropped it, and once more by the copy that made it, when that copy next
-// syncs. The drop is reported, not recorded (ADR-0021), so the making copy
-// still holds the link, its add event is on both sides, and the fallback
-// for a unit with no deciding event brings the link back for this pass to
-// drop again. Each line is about that copy's own database, and a copy that
-// never held the link prints nothing, so there is no third report. A merge
-// that wrote a removal event for the drop would end at one; that is a v2
-// change to the event log.
+// The removal event is the one event the merge writes (ADR-0021, amended;
+// tess-a7m). Without it the drop was reported twice: once by the copy whose
+// merge dropped the link, and again by the copy that made it, when that
+// copy next synced, because the making copy still held the link, its add
+// event was on both sides, and the fallback for a unit with no deciding
+// event brought the link back for this pass to drop again. With the removal
+// recorded, the making copy loses the link by the ordinary latest-event
+// rule, silently, and show --history shows the removal. The event's ID and
+// time are derived from the add event (see removal), so every copy that
+// drops the link writes the same event and the union holds it once. A drop
+// with no add event to derive from, which only an LKG that breaks the rules
+// itself can give, is reported and not recorded, as before.
 func (m *merger) structure(out *Snapshot) {
 	for {
 		broken := violations(out)
@@ -69,11 +81,44 @@ func (m *merger) structure(out *Snapshot) {
 			setMember(&issue.BlockedBy, drop.other, false)
 		}
 		events, _ := m.linkEvents(drop)
+		made := later(events[0], events[1])
 		m.resolved = append(m.resolved, Resolution{
 			Issue: drop.issue, Field: drop.field, Kept: nil, Dropped: drop.other,
 			Won: []string{WonLocal, WonRemote}[1-m.linkSide(drop)], Reason: ReasonCycle,
-			DroppedAt: eventTime(later(events[0], events[1])),
+			DroppedAt: eventTime(made),
 		})
+		if made != nil {
+			e := removal(made, drop)
+			out.Events[e.ID] = e
+		}
+	}
+}
+
+// removal is the event that undoes a dropped link: the same issue, attr and
+// changed_at as the add event it follows, the other end as the old value
+// and null as the new, by MergeActor. Its ID is the add's ULID with its
+// first random byte stepped up, carrying into the time bits if need be, so
+// that it sorts right after the add (snapshot times are whole seconds, so
+// the ID is what orders two events of one second) and is the same on every
+// copy. Stepping the ID by one instead would collide with the store, which
+// hands a stuck clock the previous ID plus one (nextULID); a hash of the
+// add's ID would be as deterministic but could sort before it. An ID that
+// is not a ULID (a snapshot written by hand) gets "~" appended, which sorts
+// after every base-32 character.
+func removal(made *Event, l link) *Event {
+	id := made.ID + "~"
+	if u, err := ulid.ParseStrict(made.ID); err == nil {
+		for i := 6; i >= 0; i-- {
+			u[i]++
+			if u[i] != 0 {
+				break
+			}
+		}
+		id = u.String()
+	}
+	return &Event{
+		ID: id, IssueID: l.issue, ChangedAt: made.ChangedAt, ChangedBy: MergeActor,
+		Attr: l.field, OldValue: l.other, NewValue: nil,
 	}
 }
 

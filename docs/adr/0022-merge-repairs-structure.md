@@ -15,6 +15,6 @@ Two clean merges can combine into a structure a single copy would refuse: a cycl
 
 ## Consequences
 
-- The dropped link's `add` event stays in the history with no matching removal. The issue row, not the log, is the source of truth (ADR-0013).
+- The dropped link's `add` event stays in the history, and since 2026-12-03 (tess-a7m) the merge writes the matching removal after it: same issue, attribute and time as the add, the other end as the old value and null as the new, `changed_by` `tess:merge`, and an ID derived from the add's so that every copy that drops the link writes one and the same event. Before that the drop was reported twice: the copy that made the link still held it with its add event on both sides, so the no-event fallback brought it back for the next merge to drop again. Now that copy loses the link by the latest-event rule, with nothing to report, and `show --history` shows the removal. A drop with no add event to derive from (only an LKG that breaks the rules itself) is reported and not recorded. The issue row, not the log, is still the source of truth (ADR-0013).
 - A second parent cannot arise: `parent` is one scalar unit of the merge, so it resolves to one value.
 - The check runs over all issues including retired ones, as the store's cycle check does, because a loop through a retired issue would close on restore.

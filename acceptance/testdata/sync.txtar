@@ -212,10 +212,24 @@ exec tess show $Y --json
 json stdout .links.blocked_by has $X
 exec tess show $X --json
 json stdout .links.blocked_by []
+# The merge recorded the removal, by tess:merge, dated as the dropped link's
+# event (ADR-0022, amended), so the copy that made the link loses it by the
+# ordinary rule, with nothing to report.
+exec tess show $X --history --json
+json stdout .history|length 2
+json stdout .history[1].changed_by tess:merge
+json stdout .history[1].attr blocked_by
+json stdout .history[1].old_value $Y
+json stdout .history[1].new_value null
+json stdout .history[1].changed_at 2026-01-08T00:02:00Z
 cd ../a
 exec tess sync
+! stderr .
 exec tess show $X --json
 json stdout .links.blocked_by []
+exec tess show $X --history --json
+json stdout .history|length 2
+json stdout .history[1].changed_by tess:merge
 
 # A blocks link into an issue's own hierarchy, made on the other copy, goes too.
 env TESS_NOW=2026-01-08T00:03:00Z

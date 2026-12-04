@@ -159,8 +159,8 @@ func merge(t *testing.T, lkg, ours, theirs *Snapshot) (*Snapshot, []Resolution) 
 			t.Errorf("Merge changed input %d", i)
 		}
 	}
-	for id := range got.Events {
-		if !hasEvent(id, lkg, ours, theirs) {
+	for id, e := range got.Events {
+		if !hasEvent(id, lkg, ours, theirs) && !isRemovalFor(e, res) {
 			t.Errorf("Merge added event %s", id)
 		}
 	}
@@ -900,4 +900,19 @@ func TestMergeRetireRuleBreaksATieInTimeByEventID(t *testing.T) {
 		t.Errorf("title = %q, want the edit to stand", title)
 	}
 	wantResolutions(t, res)
+}
+
+// isRemovalFor reports whether e is the one kind of event the merge writes:
+// the removal of a link a cycle resolution dropped (ADR-0022, amended),
+// dated as the dropped link's event and by the merge actor.
+func isRemovalFor(e *Event, res []Resolution) bool {
+	if e.ChangedBy != MergeActor || e.NewValue != nil {
+		return false
+	}
+	for _, r := range res {
+		if r.Reason == ReasonCycle && r.Issue == e.IssueID && r.Field == e.Attr && r.Dropped == e.OldValue && r.DroppedAt.Equal(e.ChangedAt) {
+			return true
+		}
+	}
+	return false
 }
