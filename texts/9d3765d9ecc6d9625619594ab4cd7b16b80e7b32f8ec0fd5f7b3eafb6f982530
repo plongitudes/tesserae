@@ -1,0 +1,4 @@
+- Searched tracked files for the owner's name, home path and email patterns (git grep); only two hits beyond example.com test fixtures.
+- The tess binary at the repo root was tracked since 59f1998 (a stray go build), with the build machine's home path in it 717 times. Untracked (git rm --cached) and /tess added to .gitignore. It stays in history from 59f1998 to this commit; removing it there means a history rewrite and force-push of a public repo, the user's call.
+- internal/sync/gitref/gitref_test.go used a real name as an example actor; now a historical figure.
+- Not PII and left alone: the plongitudes handle (public), claude:<session8> actor IDs in docs and tests, *@example.com fixtures.
