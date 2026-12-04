@@ -37,9 +37,11 @@ json stderr .error.code retired
 ! exec tess link $A blocks $B --json
 json stderr .error.code retired
 
-# Restore brings it back, links included.
+# Restore brings it back, links included. Its shape is retire's (changed
+# 2026-12-04, tess-b8c): the issue and any retired ancestors in updated.
 exec tess restore $A --json
-json stdout .retired_at null
+json stdout .updated[0].retired_at null
+json stdout .updated|length 1
 exec tess show $B --json
 json stdout .status waiting
 json stdout .links.blocked_by '["'$A'"]'
@@ -72,7 +74,7 @@ json stdout .comments[0].text 'Retired: the whole branch was a mistake'
 
 # A retired child doesn't count; restore brings back only the issue named.
 exec tess restore $P --json
-json stdout .retired_at null
+json stdout .updated[0].retired_at null
 exec tess show $C --json
 ! json stdout .retired_at null
 exec tess retire $P --json
@@ -84,3 +86,24 @@ json stdout .parent $P
 exec tess retire $P --cascade
 stdout 'retired '$P
 stdout 'retired '$C
+
+# Restoring a child brings back its retired ancestors, nearest first, and
+# not its siblings or children (ADR-0016, amended 2026-12-04): an orphan, a
+# live issue under a retired parent, is never left standing. The shape is
+# retire's, with nothing newly unblocked.
+exec tess restore $G --json
+json stdout .updated|length 3
+json stdout .updated[0].id $G
+json stdout .updated[1].id $C
+json stdout .updated[2].id $P
+json stdout .updated[2].retired_at null
+json stdout .newly_unblocked []
+exec tess show $D --json
+! json stdout .retired_at null
+exec tess show $G --json
+json stdout .parent $C
+exec tess retire $P --cascade
+exec tess restore $C
+stdout 'restored '$C
+stdout 'restored '$P
+! stdout $G

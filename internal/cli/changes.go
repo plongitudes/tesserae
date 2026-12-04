@@ -120,7 +120,8 @@ ID omit instead.
 
 An issue with children that aren't retired is refused, finished ones
 included: --cascade retires every descendant with it, all the way down.
-tess restore brings back only the issue it names.`,
+tess restore brings back the issue it names and its retired parents, not
+its children.`,
 		Example: `  tess retire api-7kq
   tess retire api-7kq -r "duplicate of api-m2x"
   tess retire api-7kq --cascade -r "the whole branch was a mistake"
@@ -150,23 +151,28 @@ tess restore brings back only the issue it names.`,
 func (a *app) restoreCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "restore ID",
-		Short: "Bring a retired issue back; takes the exact ID",
-		Long: `Bring a retired issue back; takes the exact ID.
+		Short: "Bring a retired issue back, and its retired parents with it",
+		Long: `Bring a retired issue back, and its retired parents with it.
 
 A retired issue is not found by part of its ID, so give the whole of it;
-tess list --retired shows them.`,
+tess list --retired shows them. A live issue is never left under a retired
+parent, so restoring a child restores every retired ancestor too, all the
+way up, and prints each one. Restoring changes nothing but retired_at: a
+done issue comes back done.`,
 		Example: `  tess restore api-7kq
   tess restore api-7kq --json`,
 		Args: cobra.ExactArgs(1),
 		RunE: action(func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
 			return withTracker(ctx, func(tr tracker.Tracker) error {
-				issue, err := tr.Restore(ctx, args[0])
+				change, err := tr.Restore(ctx, args[0])
 				if err != nil {
 					return err
 				}
-				return a.print(issue, func(w io.Writer) {
-					fmt.Fprintf(w, "restored %s %s\n", issue.ID, issue.Title)
+				return a.print(change, func(w io.Writer) {
+					for _, issue := range change.Updated {
+						fmt.Fprintf(w, "restored %s %s\n", issue.ID, issue.Title)
+					}
 				})
 			})
 		}),

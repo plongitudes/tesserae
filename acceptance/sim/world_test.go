@@ -275,7 +275,7 @@ func (w *world) retire(c *copy, id string) {
 
 func (w *world) restore(c *copy, id string) {
 	w.t.Helper()
-	_, err := c.tr.Restore(w.ctx, id)
+	change, err := c.tr.Restore(w.ctx, id)
 	if err != nil {
 		if code, ok := refused(err); ok {
 			w.logf("%s: restore %s -> %s", c.name, id, code)
@@ -283,8 +283,14 @@ func (w *world) restore(c *copy, id string) {
 		}
 		w.t.Fatalf("%s: restore %s: %v", c.name, id, err)
 	}
-	w.logf("%s: restore %s", c.name, id)
-	w.record(c, id)
+	// Restoring brings back the retired ancestors too (ADR-0016, amended
+	// 2026-12-04), each with an event of its own.
+	ids := make([]string, 0, len(change.Updated))
+	for _, issue := range change.Updated {
+		ids = append(ids, issue.ID)
+	}
+	w.logf("%s: restore %s -> %v", c.name, id, ids)
+	w.record(c, ids...)
 }
 
 // sync runs a sync on a copy. A conflict (an ID collision, ADR-0023) ends

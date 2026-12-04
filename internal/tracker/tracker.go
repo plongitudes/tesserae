@@ -177,8 +177,11 @@ type Tracker interface {
 	// with has_live_children unless cascade, which retires every live
 	// descendant with it (ADR-0016).
 	Retire(ctx context.Context, partialIDs []string, reason string, cascade bool) (Change, error)
-	// Restore brings a retired issue back. It takes the exact ID only.
-	Restore(ctx context.Context, id string) (Issue, error)
+	// Restore brings a retired issue back, and with it every retired
+	// ancestor, so that no live issue is left under a retired parent
+	// (ADR-0016, amended 2026-12-04): the named issue first in Updated, then
+	// the ancestors nearest first. It takes the exact ID only.
+	Restore(ctx context.Context, id string) (Change, error)
 	// Comment adds an immutable comment by the actor.
 	Comment(ctx context.Context, partialID, text string) (Comment, error)
 	// List returns the issues a filter selects, in list order: priority,

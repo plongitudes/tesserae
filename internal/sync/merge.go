@@ -95,6 +95,18 @@ type merger struct {
 	whole    map[string]int
 	retires  map[string]*retirement
 	resolved []Resolution
+	// comments is the record the merge leaves of each resolution, one
+	// comment by MergeActor on the issue (ADR-0021, amended 2026-12-04): a
+	// resolution printed by a hook's sync is seen by nobody, and the history
+	// shows both edits but not that a merge chose between them. The ID is
+	// derived from the event that decided against the dropped side, so two
+	// copies resolving one conflict write one comment.
+	comments []*Comment
+}
+
+// comment notes one comment for records to add.
+func (m *merger) comment(id, issue string, at time.Time, text string) {
+	m.comments = append(m.comments, &Comment{ID: id, IssueID: issue, Author: MergeActor, Text: text, CreatedAt: at})
 }
 
 func orEmpty(s *Snapshot) *Snapshot {
@@ -263,6 +275,7 @@ type retirement struct {
 	side int
 	at   time.Time
 	id   string // the retire event's ID; empty when the retire has no event
+	by   string // who retired it; empty when the retire has no event
 }
 
 // refuse applies the retire rule to a choice: a unit the non-retiring side
@@ -292,16 +305,49 @@ func (m *merger) settle(c *choice) {
 		Won:    []string{WonLocal, WonRemote}[c.winner],
 		KeptAt: eventTime(c.events[c.winner]), DroppedAt: eventTime(c.events[1-c.winner]),
 	}
+	dropped := c.events[1-c.winner]
 	switch a, b := c.events[0], c.events[1]; {
 	case c.retired != nil:
 		// What decided the unit on the kept side is the retire.
 		r.Reason, r.KeptAt = ReasonRetired, c.retired.at
+		by := ""
+		if c.retired.by != "" {
+			by = " by " + c.retired.by
+		}
+		m.comment(derived(dropped.ID, commentByte), c.issue, dropped.ChangedAt,
+			fmt.Sprintf("Sync dropped %s: the issue was retired%s at %s, and a retired issue takes no edits.",
+				describe(c.field, r.Dropped, dropped), by, formatTime(c.retired.at)))
 	case a != nil && b != nil && a.ID != b.ID:
 		r.Reason = ReasonLater
+		kept := c.events[c.winner]
+		m.comment(derived(dropped.ID, commentByte), c.issue, kept.ChangedAt,
+			fmt.Sprintf("Sync kept %s and dropped %s.", describe(c.field, r.Kept, kept), describe(c.field, r.Dropped, dropped)))
 	default:
 		return
 	}
 	m.resolved = append(m.resolved, r)
+}
+
+// textUnits are the units whose values are content hashes (ADR-0014), which
+// a comment names by their author rather than their value.
+var textUnits = map[string]bool{"description": true, "design": true, "acceptance_criteria": true, "notes": true}
+
+// describe is one side of a resolution as its comment words it: the unit,
+// the value, and who set it when. The text is the same on every copy, so it
+// names actors, never "this copy".
+func describe(field string, value any, e *Event) string {
+	who := fmt.Sprintf("(%s, %s)", e.ChangedBy, formatTime(e.ChangedAt))
+	switch {
+	case textUnits[field]:
+		return fmt.Sprintf("the %s of %s", strings.ReplaceAll(field, "_", " "), who)
+	case slices.Contains(collectionAttrs, field):
+		if value == nil {
+			// The element the other side has, which this side's record lacks.
+			return fmt.Sprintf("%s without the element %s", field, who)
+		}
+		return fmt.Sprintf("%s with %s %s", field, canonical(value), who)
+	}
+	return fmt.Sprintf("%s %s %s", field, canonical(value), who)
 }
 
 // eventTime is when an event was made; the zero time for no event.
@@ -507,7 +553,7 @@ func (m *merger) fields(id string, l, a, b *Issue) *Issue {
 		if won := sides[c.winner].RetiredAt; u.name == unitRetiredAt && won != nil {
 			retire = &retirement{side: c.winner, at: *won}
 			if e := c.events[c.winner]; e != nil {
-				retire.at, retire.id = e.ChangedAt, e.ID
+				retire.at, retire.id, retire.by = e.ChangedAt, e.ID, e.ChangedBy
 			}
 		}
 	}
@@ -641,6 +687,11 @@ func (m *merger) records(out *Snapshot) {
 			}
 			out.Comments[id] = smaller(out.Comments[id], c, commentBytes)
 		}
+	}
+	// This merge's own: a copy that merged the same conflict before wrote
+	// the same comment, and smaller keeps one.
+	for _, c := range m.comments {
+		out.Comments[c.ID] = smaller(out.Comments[c.ID], c, commentBytes)
 	}
 }
 

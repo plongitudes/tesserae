@@ -374,3 +374,160 @@ func TestMergeRepairsAStructureTheLKGAlreadyBroke(t *testing.T) {
 		t.Errorf("not symmetric:\n%s\n%s", a, b)
 	}
 }
+
+// --- orphans (ADR-0022, amended 2026-12-04) ---------------------------------
+
+// newChild makes an issue on one copy under a parent at second n. Creation
+// logs nothing (ADR-0013), so the issue has no event of its own.
+func newChild(s *Snapshot, id, parent string, n int) {
+	i := base(id)
+	i.Parent = ptr(parent)
+	i.CreatedAt, i.UpdatedAt = day(n), day(n)
+	s.Issues[id] = i
+}
+
+func orphanRestore(parent, retiredAt string, won string) Resolution {
+	return Resolution{Issue: parent, Field: "retired_at", Kept: nil, Dropped: retiredAt, Won: won, Reason: ReasonOrphan}
+}
+
+func TestMergeRestoresAParentRetiredWhileTheOtherCopyMadeAChildUnderIt(t *testing.T) {
+	lkg := snapOf(base("t-p"))
+	ours, theirs := fork(t, lkg), fork(t, lkg)
+	retire(ours, "a", "t-p", 1)
+	newChild(theirs, "t-c", "t-p", 2)
+
+	got, res := merge(t, lkg, ours, theirs)
+
+	if got.Issues["t-p"].RetiredAt != nil {
+		t.Errorf("the parent is still retired")
+	}
+	wantParent(t, got, "t-c", "t-p")
+	wantResolutions(t, res, orphanRestore("t-p", formatTime(day(1)), WonRemote))
+	if !res[0].DroppedAt.Equal(day(1)) || !res[0].KeptAt.Equal(day(2)) {
+		t.Errorf("times: dropped at %v, kept at %v; want the retire and the child", res[0].DroppedAt, res[0].KeptAt)
+	}
+	// The restore event is derived from the retire event, so it beats it.
+	rt := ours.Events["ev0001a0"]
+	want := &Event{ID: "ev0001a0~", IssueID: "t-p", ChangedAt: rt.ChangedAt, ChangedBy: MergeActor, Attr: "retired_at", OldValue: formatTime(day(1)), NewValue: nil}
+	if r := got.Events[want.ID]; !reflect.DeepEqual(r, want) {
+		t.Errorf("restore event = %+v, want %+v", r, want)
+	}
+	c := got.Comments["ev0001a0~~"]
+	if c == nil || c.Author != MergeActor || c.IssueID != "t-p" || !c.CreatedAt.Equal(day(2)) ||
+		c.Text != "Sync restored this issue, retired by a at 2026-01-01T00:00:01Z: its child t-c is live." {
+		t.Errorf("comment = %+v", c)
+	}
+}
+
+func TestMergeRestoresTheWholeChainAboveARestoredChild(t *testing.T) {
+	// Grandparent, parent and child retired together before the LKG; one
+	// copy restores the child. Each restore can leave the next orphan, so the
+	// chain comes back nearest first, and the restore events derive from the
+	// LKG's retire events.
+	lkg := snapOf(base("t-g"), base("t-p"), base("t-c"))
+	lkg.Issues["t-p"].Parent, lkg.Issues["t-c"].Parent = ptr("t-g"), ptr("t-p")
+	for _, id := range []string{"t-g", "t-p", "t-c"} {
+		retire(lkg, "x", id, 1)
+	}
+	ours, theirs := fork(t, lkg), fork(t, lkg)
+	restore(ours, "a", "t-c", 2)
+
+	got, res := merge(t, lkg, ours, theirs)
+
+	for _, id := range []string{"t-g", "t-p", "t-c"} {
+		if got.Issues[id].RetiredAt != nil {
+			t.Errorf("%s is still retired", id)
+		}
+	}
+	wantResolutions(t, res, orphanRestore("t-g", formatTime(day(1)), WonLocal), orphanRestore("t-p", formatTime(day(1)), WonLocal))
+	if len(got.Events) != 6 {
+		t.Errorf("%d events, want three retires, one restore and two derived restores", len(got.Events))
+	}
+}
+
+func TestTheCopyThatRetiredTheParentTakesTheRestoreSilently(t *testing.T) {
+	lkg := snapOf(base("t-p"))
+	ours, theirs := fork(t, lkg), fork(t, lkg)
+	retire(ours, "a", "t-p", 1)
+	newChild(theirs, "t-c", "t-p", 2)
+	merged, _ := merge(t, lkg, ours, theirs)
+
+	// Copy a pushed ours; the remote now holds merged.
+	got, res := merge(t, ours, ours, merged)
+	if got.Issues["t-p"].RetiredAt != nil {
+		t.Errorf("the parent is retired again")
+	}
+	wantResolutions(t, res)
+	if len(got.Comments) != 1 {
+		t.Errorf("%d comments, want the one the first merge wrote", len(got.Comments))
+	}
+
+	// And a person's later retire, with the child, beats the merge's restore.
+	again := fork(t, merged)
+	retire(again, "a", "t-c", 3)
+	retire(again, "a", "t-p", 3)
+	got, res = merge(t, merged, again, merged)
+	if got.Issues["t-p"].RetiredAt == nil || got.Issues["t-c"].RetiredAt == nil {
+		t.Errorf("the later retire did not stand")
+	}
+	wantResolutions(t, res)
+}
+
+func TestAResolutionLeavesACommentByTheMergeActor(t *testing.T) {
+	lkg := snapOf(base("t-x"), base("t-r"))
+	ours, theirs := fork(t, lkg), fork(t, lkg)
+	setTitle(ours, "a", "t-x", 1, "From a")
+	setTitle(theirs, "b", "t-x", 2, "From b")
+	retire(ours, "a", "t-r", 3)
+	setTitle(theirs, "b", "t-r", 4, "Edited after the retire")
+
+	got, _ := merge(t, lkg, ours, theirs)
+
+	// later: derived from the dropped edit's event, dated as the kept one.
+	c := got.Comments["ev0001a0~~"]
+	if c == nil || c.Author != MergeActor || !c.CreatedAt.Equal(day(2)) ||
+		c.Text != `Sync kept title "From b" (b, 2026-01-01T00:00:02Z) and dropped title "From a" (a, 2026-01-01T00:00:01Z).` {
+		t.Errorf("later comment = %+v", c)
+	}
+	// retired: derived from the refused edit's event, dated as it.
+	c = got.Comments["ev0004b1~~"]
+	if c == nil || !c.CreatedAt.Equal(day(4)) ||
+		c.Text != `Sync dropped title "Edited after the retire" (b, 2026-01-01T00:00:04Z): the issue was retired by a at 2026-01-01T00:00:03Z, and a retired issue takes no edits.` {
+		t.Errorf("retired comment = %+v", c)
+	}
+	if len(got.Comments) != 2 {
+		t.Errorf("%d comments, want one per resolution", len(got.Comments))
+	}
+}
+
+func TestACycleDropLeavesACommentNamingTheLink(t *testing.T) {
+	lkg := snapOf(base("t-x"), base("t-y"))
+	ours, theirs := fork(t, lkg), fork(t, lkg)
+	block(ours, "a", "t-x", "t-y", 1)
+	block(theirs, "b", "t-y", "t-x", 2)
+
+	got, _ := merge(t, lkg, ours, theirs)
+
+	c := got.Comments["ev0002b0~~"]
+	if c == nil || c.IssueID != "t-x" || !c.CreatedAt.Equal(day(2)) ||
+		c.Text != "Sync dropped the blocks link from t-y (b, 2026-01-01T00:00:02Z): it would make a dependency loop." {
+		t.Errorf("cycle comment = %+v", c)
+	}
+}
+
+func TestACollectionResolutionsCommentNamesTheElement(t *testing.T) {
+	lkg := snapOf(base("t-x"))
+	addTo(lkg, "x", "t-x", 0, "labels", "ui")
+	ours, theirs := fork(t, lkg), fork(t, lkg)
+	removeFrom(ours, "a", "t-x", 1, "labels", "ui")
+	removeFrom(theirs, "b", "t-x", 2, "labels", "ui")
+	addTo(theirs, "b", "t-x", 3, "labels", "ui")
+
+	got, _ := merge(t, lkg, ours, theirs)
+
+	// The LKG's add is event 0 of the snapshot ours was forked from.
+	c := got.Comments["ev0001a1~~"]
+	if c == nil || c.Text != `Sync kept labels with "ui" (b, 2026-01-01T00:00:03Z) and dropped labels without the element (a, 2026-01-01T00:00:01Z).` {
+		t.Errorf("comment = %+v", c)
+	}
+}

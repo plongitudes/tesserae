@@ -322,9 +322,14 @@ func TestRetireHidesIssuesAndRestoreBringsOneBack(t *testing.T) {
 
 	// restore takes the exact ID only.
 	wantError(t, tess(t, "restore", mistake[2:], "--json"), "not_found")
+	// Its shape is retire's: the issue and its retired ancestors in updated
+	// (ADR-0016, amended 2026-12-04), and nothing newly unblocked.
 	restored := ok[object](t, "restore", mistake)
-	if restored["id"] != mistake || restored["retired_at"] != nil {
+	if u := restored["updated"].([]any); len(u) != 1 || u[0].(object)["id"] != mistake || u[0].(object)["retired_at"] != nil {
 		t.Errorf("restore gave %v", restored)
+	}
+	if !reflect.DeepEqual(ids(restored["newly_unblocked"]), []string{}) {
+		t.Errorf("newly_unblocked is %v", restored["newly_unblocked"])
 	}
 	if status := ok[object](t, "show", dependent)["status"]; status != "waiting" {
 		t.Errorf("the dependent is %v after the restore, want waiting", status)

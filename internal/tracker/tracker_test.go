@@ -67,10 +67,22 @@ func (f *fixture) cascade(ids ...string) tracker.Change {
 // orphan puts child under a retired parent: the state a sync can produce
 // (the other copy retired the parent while this one worked on the child),
 // made here by retiring the branch and restoring only the child.
+// orphan makes a live child of a retired parent. No command makes one
+// (restore brings the parent back, ADR-0016 amended 2026-12-04, and the merge
+// does the same, ADR-0022), so the parent is retired in the store directly,
+// the way a database written by something else could hold it; the readers
+// still have to cope with what they find.
 func (f *fixture) orphan(parent, child string) {
 	f.t.Helper()
-	f.cascade(parent)
-	f.restore(child)
+	err := f.s.Write(f.ctx, func(tx *sql.Tx) error {
+		return sqlite.UpdateIssue(f.ctx, tx, parent, sqlite.Patch{RetiredAt: &f.now}, f.now, "tester")
+	})
+	if err != nil {
+		f.t.Fatalf("retire %s in the store: %v", parent, err)
+	}
+	if f.get(child).RetiredAt != nil {
+		f.t.Fatalf("%s is retired; the orphan is a live child", child)
+	}
 }
 
 // setStatus sets a status the short way, with a stock reason where one is

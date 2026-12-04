@@ -70,6 +70,13 @@ json stdout .resolved[0].dropped 'From a'
 json stdout .resolved[0].won remote
 json stdout .resolved[0].reason later
 json stdout .resolved|length 1
+# Every resolution leaves a comment by tess:merge on the issue, worded the
+# same on every copy (ADR-0021, amended 2026-12-04).
+exec tess show $A --json
+json stdout .comments|length 1
+json stdout .comments[0].author tess:merge
+json stdout .comments[0].text 'Sync kept title "From b" (tester, 2026-01-03T00:00:05Z) and dropped title "From a" (tester, 2026-01-03T00:00:00Z).'
+json stdout .comments[0].created_at 2026-01-03T00:00:05Z
 exec tess show $A --json
 json stdout .title 'From b'
 
@@ -167,6 +174,8 @@ json stdout .resolved[0].dropped 'Edited after the retire'
 exec tess show $R --json
 json stdout .title 'To retire'
 ! json stdout .retired_at null
+json stdout .comments[0].author tess:merge
+json stdout .comments[0].text 'Sync dropped title "Edited after the retire" (tester, 2026-01-07T00:02:00Z): the issue was retired by tester at 2026-01-07T00:01:00Z, and a retired issue takes no edits.'
 exec tess show $S --json
 json stdout .title 'Edited before the retire'
 ! json stdout .retired_at null
@@ -185,6 +194,49 @@ exec tess sync
 exec tess show $S --json
 json stdout .retired_at null
 json stdout .title 'Edited before the retire'
+
+# A parent retired on one copy while the other made a child under it: the
+# merge restores the parent, since an orphan is never left standing
+# (ADR-0022, amended 2026-12-04), with an event and a comment by tess:merge.
+cd ../a
+env TESS_NOW=2026-01-07T12:00:00Z
+capture O -- tess create 'Retired parent' --json
+exec tess sync
+cd ../b
+exec tess sync
+cd ../a
+env TESS_NOW=2026-01-07T12:01:00Z
+exec tess retire $O
+exec tess sync
+cd ../b
+env TESS_NOW=2026-01-07T12:02:00Z
+capture K -- tess create 'Child made elsewhere' --parent $O --json
+exec tess sync --json
+json stdout .resolved|length 1
+json stdout .resolved[0].reason orphan
+json stdout .resolved[0].issue $O
+json stdout .resolved[0].field retired_at
+json stdout .resolved[0].kept null
+json stdout .resolved[0].dropped 2026-01-07T12:01:00Z
+json stdout .resolved[0].dropped_at 2026-01-07T12:01:00Z
+exec tess show $O --json
+json stdout .retired_at null
+json stdout .comments[0].author tess:merge
+json stdout .comments[0].text 'Sync restored this issue, retired by tester at 2026-01-07T12:01:00Z: its child '$K' is live.'
+exec tess show $O --history --json
+json stdout .history|length 2
+json stdout .history[1].changed_by tess:merge
+json stdout .history[1].attr retired_at
+json stdout .history[1].new_value null
+exec tess show $K --json
+json stdout .parent $O
+# The copy that retired it takes the restore by the ordinary rule, silently.
+cd ../a
+exec tess sync
+! stderr .
+exec tess show $O --json
+json stdout .retired_at null
+json stdout .comments[0].author tess:merge
 
 # Two blocks links that close a loop across copies: the later one is dropped.
 cd ../a
@@ -212,6 +264,8 @@ exec tess show $Y --json
 json stdout .links.blocked_by has $X
 exec tess show $X --json
 json stdout .links.blocked_by []
+json stdout .comments[0].author tess:merge
+json stdout .comments[0].text 'Sync dropped the blocks link from '$Y' (tester, 2026-01-08T00:02:00Z): it would make a dependency loop.'
 # The merge recorded the removal, by tess:merge, dated as the dropped link's
 # event (ADR-0022, amended), so the copy that made the link loses it by the
 # ordinary rule, with nothing to report.

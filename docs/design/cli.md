@@ -56,7 +56,8 @@ tess retire ID... [-r REASON]          hide permanently (ADR-0010); prints issue
     --cascade                          Refused with has_live_children while the issue has children that
                                        aren't retired; --cascade retires every live descendant with it,
                                        all the way down, in one transaction (ADR-0016, amended 2026-11-28)
-tess restore ID                        un-retire (exact ID only)
+tess restore ID                        un-retire (exact ID only); its retired ancestors come back
+                                       with it, nearest first (ADR-0016, amended 2026-12-04)
 
 tess link A blocks B                   B is blocked until A is done or omitted
 tess link B blocked-by A               same link, inverse wording

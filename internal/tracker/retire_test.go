@@ -22,11 +22,11 @@ func (f *fixture) comment(id, text string) tracker.Comment {
 
 func (f *fixture) restore(id string) tracker.Issue {
 	f.t.Helper()
-	issue, err := f.tr.Restore(f.ctx, id)
+	change, err := f.tr.Restore(f.ctx, id)
 	if err != nil {
 		f.t.Fatalf("Restore(%q): %v", id, err)
 	}
-	return issue
+	return change.Updated[0]
 }
 
 func TestRetireSetsRetiredAtAndLogsIt(t *testing.T) {
@@ -328,4 +328,52 @@ func TestCommentRefusals(t *testing.T) {
 	if got := f.get(a).Comments; len(got) != 0 {
 		t.Errorf("comments = %+v; want none", got)
 	}
+}
+
+func TestRestoreBringsBackTheRetiredAncestorsNearestFirst(t *testing.T) {
+	// An orphan, a live issue under a retired parent, is never left standing
+	// (GLOSSARY; ADR-0016, amended 2026-12-04).
+	f := newFixture(t)
+	g := f.titled("Grandparent")
+	p := f.create(tracker.NewIssue{Title: "Parent", Parent: g}).ID
+	c := f.create(tracker.NewIssue{Title: "Child", Parent: p}).ID
+	sibling := f.create(tracker.NewIssue{Title: "Sibling", Parent: p}).ID
+	f.setStatus(c, "done")
+	if _, err := f.tr.Retire(f.ctx, []string{g}, "", true); err != nil {
+		t.Fatal(err)
+	}
+
+	ch, err := f.tr.Restore(f.ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStrings(t, "updated", issueIDs(ch.Updated), c, p, g)
+	if len(ch.NewlyUnblocked) != 0 {
+		t.Errorf("newly unblocked %v, want none", issueIDs(ch.NewlyUnblocked))
+	}
+	for _, id := range []string{c, p, g} {
+		if f.get(id).RetiredAt != nil {
+			t.Errorf("%s is still retired", id)
+		}
+	}
+	// Restoring changes nothing but retired_at: the done child is still done,
+	// and the sibling, a descendant rather than an ancestor, stays retired.
+	if got := f.get(c); got.Status != "done" || *got.Parent != p {
+		t.Errorf("child restored as %s under %v; want done under %s", got.Status, got.Parent, p)
+	}
+	if f.get(sibling).RetiredAt == nil {
+		t.Errorf("the sibling was restored too")
+	}
+
+	// A live ancestor above a retired one is passed over: the walk goes all
+	// the way up and restores only what is retired.
+	if _, err := f.tr.Retire(f.ctx, []string{g}, "", true); err != nil {
+		t.Fatal(err)
+	}
+	f.restore(g)
+	ch, err = f.tr.Restore(f.ctx, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStrings(t, "updated", issueIDs(ch.Updated), c, p)
 }

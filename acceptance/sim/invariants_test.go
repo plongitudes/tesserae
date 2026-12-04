@@ -21,6 +21,7 @@ func (w *world) check() {
 	}
 	w.checkConverged(snaps)
 	w.checkMergeEvents(snaps[0])
+	w.checkMergeComments(snaps[0])
 	w.checkUnion(snaps[0])
 	w.checkLatestEventWins(snaps[0])
 	w.checkStructure(snaps[0])
@@ -70,11 +71,12 @@ func sameFiles(a, b map[string][]byte) bool {
 	return true
 }
 
-// The merge writes one kind of event (ADR-0022, amended 2026-12-03): the
-// removal of a link a cycle resolution dropped, by the merge actor, dated
-// as the dropped link's event. Each such event must match a cycle
-// resolution some sync reported; one that does is then an event the world
-// has seen, so the union and latest-event checks take it into account.
+// The merge writes two kinds of event (ADR-0022, amended 2026-12-03 and
+// 2026-12-04): the removal of a link a cycle resolution dropped, and the
+// restore of a parent an orphan resolution named, each by the merge actor
+// and dated as the event it undoes. Each such event must match a resolution
+// some sync reported; one that does is then an event the world has seen, so
+// the union and latest-event checks take it into account.
 func (w *world) checkMergeEvents(snap *tsync.Snapshot) {
 	w.t.Helper()
 	for id, ev := range snap.Events {
@@ -83,7 +85,7 @@ func (w *world) checkMergeEvents(snap *tsync.Snapshot) {
 		}
 		matched := false
 		for _, r := range w.resolved {
-			if r.Reason == "cycle" && r.Issue == ev.IssueID && r.Field == ev.Attr && r.Dropped == ev.OldValue && ev.NewValue == nil && r.DroppedAt.Equal(ev.ChangedAt) {
+			if (r.Reason == "cycle" || r.Reason == "orphan") && r.Issue == ev.IssueID && r.Field == ev.Attr && r.Dropped == ev.OldValue && ev.NewValue == nil && r.DroppedAt.Equal(ev.ChangedAt) {
 				matched = true
 				break
 			}
@@ -95,6 +97,33 @@ func (w *world) checkMergeEvents(snap *tsync.Snapshot) {
 			w.events[id] = recordedEvent{issue: ev.IssueID, ev: tracker.Event{
 				ID: ev.ID, ChangedAt: ev.ChangedAt, ChangedBy: ev.ChangedBy, Attr: ev.Attr, OldValue: ev.OldValue, NewValue: ev.NewValue,
 			}}
+		}
+	}
+}
+
+// The merge leaves one comment per resolution, by the merge actor, on the
+// issue the resolution is about (ADR-0021, amended 2026-12-04); every
+// comment by that actor must be on such an issue, and every issue a
+// resolution is about must carry at least one.
+func (w *world) checkMergeComments(snap *tsync.Snapshot) {
+	w.t.Helper()
+	about := map[string]bool{}
+	for _, r := range w.resolved {
+		about[r.Issue] = true
+	}
+	commented := map[string]bool{}
+	for id, c := range snap.Comments {
+		if c.Author != tsync.MergeActor {
+			continue
+		}
+		if !about[c.IssueID] {
+			w.fail("comment %s by %s on %s (%q) matches no resolution", id, c.Author, c.IssueID, c.Text)
+		}
+		commented[c.IssueID] = true
+	}
+	for issue := range about {
+		if !commented[issue] {
+			w.fail("issue %s had a resolution but carries no comment by %s", issue, tsync.MergeActor)
 		}
 	}
 }
@@ -122,8 +151,9 @@ func (w *world) checkUnion(snap *tsync.Snapshot) {
 
 // Every unit of every issue holds the value its latest event anywhere gave
 // it, except units a resolution with reason retired named. A link dropped
-// for a cycle needs no excuse since 2026-12-03: the merge records its
-// removal (checkMergeEvents), which is then the unit's latest event. Status
+// for a cycle, or a parent restored for an orphan, needs no excuse: the
+// merge records the removal or the restore (checkMergeEvents), which is
+// then the unit's latest event. Status
 // and status_reason are one unit: the latest event of either sets both to
 // what the copy that made it held. A collection resolution names the
 // element on whichever side has it (a refused removal keeps the element

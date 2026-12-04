@@ -159,6 +159,11 @@ func merge(t *testing.T, lkg, ours, theirs *Snapshot) (*Snapshot, []Resolution) 
 			t.Errorf("Merge changed input %d", i)
 		}
 	}
+	for id, c := range got.Comments {
+		if !hasComment(id, lkg, ours, theirs) && !isCommentFor(c, res) {
+			t.Errorf("Merge added comment %s: %+v", id, c)
+		}
+	}
 	for id, e := range got.Events {
 		if !hasEvent(id, lkg, ours, theirs) && !isRemovalFor(e, res) {
 			t.Errorf("Merge added event %s", id)
@@ -902,15 +907,39 @@ func TestMergeRetireRuleBreaksATieInTimeByEventID(t *testing.T) {
 	wantResolutions(t, res)
 }
 
-// isRemovalFor reports whether e is the one kind of event the merge writes:
-// the removal of a link a cycle resolution dropped (ADR-0022, amended),
-// dated as the dropped link's event and by the merge actor.
+// isRemovalFor reports whether e is one of the two kinds of event the merge
+// writes (ADR-0022, amended): the removal of a link a cycle resolution
+// dropped, or the restore of a parent an orphan resolution named, each
+// dated as the event it undoes and by the merge actor.
 func isRemovalFor(e *Event, res []Resolution) bool {
 	if e.ChangedBy != MergeActor || e.NewValue != nil {
 		return false
 	}
 	for _, r := range res {
-		if r.Reason == ReasonCycle && r.Issue == e.IssueID && r.Field == e.Attr && r.Dropped == e.OldValue && r.DroppedAt.Equal(e.ChangedAt) {
+		if (r.Reason == ReasonCycle || r.Reason == ReasonOrphan) && r.Issue == e.IssueID && r.Field == e.Attr && r.Dropped == e.OldValue && r.DroppedAt.Equal(e.ChangedAt) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasComment(id string, snaps ...*Snapshot) bool {
+	for _, s := range snaps {
+		if s != nil && s.Comments[id] != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// isCommentFor reports whether c is a comment the merge writes: by the merge
+// actor, on an issue some resolution is about (ADR-0021, amended 2026-12-04).
+func isCommentFor(c *Comment, res []Resolution) bool {
+	if c.Author != MergeActor || !strings.HasPrefix(c.Text, "Sync ") {
+		return false
+	}
+	for _, r := range res {
+		if r.Issue == c.IssueID {
 			return true
 		}
 	}

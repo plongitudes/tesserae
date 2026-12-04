@@ -155,6 +155,8 @@ func resolutionLine(r sync.Resolution) string {
 	switch r.Reason {
 	case sync.ReasonCycle:
 		return fmt.Sprintf("dropped %s %s %v: would make a dependency loop", r.Issue, r.Field, r.Dropped)
+	case sync.ReasonOrphan:
+		return fmt.Sprintf("restored %s: retired %v, but a live issue has it as parent", r.Issue, r.Dropped)
 	case sync.ReasonRetired:
 		line := fmt.Sprintf("dropped %s %s", r.Issue, r.Field)
 		if collectionFields[r.Field] {

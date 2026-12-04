@@ -52,6 +52,10 @@ _Avoid_: deleted, archived, tombstone
 An issue that isn't retired, whatever its status. A done issue is live; a retired one is not.
 _Avoid_: active (that's a blocker), existing
 
+**Orphan**:
+A live issue whose parent is retired. tess leaves none standing: bringing the child back brings the parent back with it.
+_Avoid_: dangling child, detached
+
 **Label**:
 A freeform tag on an issue, for grouping and filtering. Labels never change status, readiness, or type; the tool gives no label a built-in meaning.
 _Avoid_: tag (in docs), category

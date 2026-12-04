@@ -420,8 +420,7 @@ func TestAChildOfARetiredParentStillHasAParentUntilUnlinked(t *testing.T) {
 	wantCode(t, err, tracker.CodeNotFound)
 	wantLink(t, f.unlink(p, "parent-of", c), p, "parent", c)
 	f.link(q, "parent-of", c)
-	f.wantChanges(c, change{"parent", nil, p}, change{"retired_at", nil, "2026-01-01T00:00:00Z"}, change{"retired_at", "2026-01-01T00:00:00Z", nil},
-		change{"parent", p, nil}, change{"parent", nil, q})
+	f.wantChanges(c, change{"parent", nil, p}, change{"parent", p, nil}, change{"parent", nil, q})
 	f.wantChanges(p, change{"retired_at", nil, "2026-01-01T00:00:00Z"})
 }
 

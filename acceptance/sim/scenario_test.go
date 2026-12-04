@@ -123,6 +123,29 @@ var scenarios = map[string]string{
 		settle
 		expect resolved X blocked_by cycle
 	`,
+	"a parent retired on one copy while the other made a child under it comes back": `
+		a: create P
+		a: sync
+		b: sync
+		a: retire P
+		b: create D parent P
+		settle
+		expect resolved P retired_at orphan
+		expect a P retired_at null
+		expect a D parent P
+	`,
+	"a child restored on one copy brings back the parent on every copy": `
+		a: create P
+		a: create C parent P
+		a: retire C
+		a: retire P
+		a: sync
+		b: sync
+		b: restore C
+		settle
+		expect a P retired_at null
+		expect a C retired_at null
+	`,
 	"a parent link made after the other copy's blocks link is the one dropped": `
 		a: create P
 		a: create C

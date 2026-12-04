@@ -83,8 +83,8 @@ func (t *tracker) Retire(ctx context.Context, partialIDs []string, reason string
 	return change, nil
 }
 
-func (t *tracker) Restore(ctx context.Context, id string) (Issue, error) {
-	var issue Issue
+func (t *tracker) Restore(ctx context.Context, id string) (Change, error) {
+	var change Change
 	err := t.store.Write(ctx, func(tx *sql.Tx) error {
 		found, ok, err := sqlite.GetIssue(ctx, tx, id)
 		if err != nil {
@@ -98,15 +98,57 @@ func (t *tracker) Restore(ctx context.Context, id string) (Issue, error) {
 			}
 		}
 		// Restoring an issue that isn't retired changes nothing.
-		if found.RetiredAt != nil {
-			if err := sqlite.UpdateIssue(ctx, tx, id, sqlite.Patch{RetiredAt: &time.Time{}}, t.now(), t.actor); err != nil {
+		restored := []string{id}
+		if found.RetiredAt == nil {
+			change.Updated, err = readAll(ctx, tx, restored)
+			change.NewlyUnblocked = []Issue{}
+			return err
+		}
+		// A live issue under a retired parent is an orphan, and tess leaves
+		// none (GLOSSARY; ADR-0016, amended 2026-12-04): every retired
+		// ancestor comes back too, all the way up. The merge applies the same
+		// rule when two copies together make an orphan (ADR-0022), so a
+		// restore here and a sync there agree. Refusing instead, as retire
+		// does without --cascade, was weighed: the parent was retired for a
+		// reason, but the child is the thing the user is asking for, and
+		// restoring the chain is what they would do next by hand. The walk
+		// reads the link rows, since an issue shows no parent while that
+		// parent is retired.
+		now := t.now()
+		seen := map[string]bool{id: true}
+		for child := id; ; {
+			parent, ok, err := sqlite.ParentOf(ctx, tx, child)
+			if err != nil {
+				return err
+			}
+			if !ok || seen[parent] {
+				break
+			}
+			seen[parent] = true
+			issue, ok, err := sqlite.GetIssue(ctx, tx, parent)
+			if err != nil {
+				return err
+			}
+			if ok && issue.RetiredAt != nil {
+				restored = append(restored, parent)
+			}
+			child = parent
+		}
+		for _, each := range restored {
+			if err := sqlite.UpdateIssue(ctx, tx, each, sqlite.Patch{RetiredAt: &time.Time{}}, now, t.actor); err != nil {
 				return err
 			}
 		}
-		issue, err = read(ctx, tx, id)
+		// Restoring blocks, if anything: a restored issue's links count
+		// again. Nothing is newly unblocked, and the key is always present.
+		change.NewlyUnblocked = []Issue{}
+		change.Updated, err = readAll(ctx, tx, restored)
 		return err
 	})
-	return issue, err
+	if err != nil {
+		return Change{}, err
+	}
+	return change, nil
 }
 
 func (t *tracker) Comment(ctx context.Context, partialID, text string) (Comment, error) {
