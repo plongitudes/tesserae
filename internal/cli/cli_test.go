@@ -411,7 +411,7 @@ func TestCommandLineErrorsPrintUsageAndNoHint(t *testing.T) {
 		"flags that exclude each other": {[]string{"list", "--flat", "--tree"}, "tess list [--status STATUS] [--type TYPE] [--label LABEL] [--assignee NAME] [--parent ID] [--blocked] [-s TEXT] [--all] [--retired] [-n N] [--flat|-t]", "tess list"},
 		"nothing to change":             {[]string{"update", id}, "tess update ID [--title TITLE] [-t TYPE] [-p N] [-a NAME] [--owner NAME] [--due DATE] [--add-label LABEL]... [--remove-label LABEL]... [-d TEXT] [--design TEXT] [--acceptance TEXT] [--notes TEXT] [--append]", "tess update"},
 		"unknown command":               {[]string{"frobnicate"}, "tess [COMMAND]", "tess"},
-		"a command under a command":     {[]string{"setup", "cursor"}, "tess setup claude [--check|--remove]", "tess setup"},
+		"a command under a command":     {[]string{"setup", "cursor"}, "tess setup claude [--check|--remove]\n   or: tess setup shell [--shell NAME] [--check|--remove]", "tess setup"},
 		"a subcommand's arguments":      {[]string{"setup", "claude", "extra"}, "tess setup claude [--check|--remove]", "tess setup claude"},
 		"a retire without an issue":     {[]string{"retire"}, "tess retire ID... [-r REASON] [--cascade]", "tess retire"},
 		"an init with an argument":      {[]string{"init", "extra"}, "tess init [--prefix PREFIX]", "tess init"},

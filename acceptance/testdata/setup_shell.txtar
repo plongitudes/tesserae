@@ -1,0 +1,127 @@
+# tess setup shell aliases t to tess in the shell's rc file (tess-yji, 2026-12-04).
+# No repository is needed: the alias is the user's, not the project's.
+
+# The shell comes from $SHELL; zsh honours ZDOTDIR.
+env SHELL=/bin/zsh
+env ZDOTDIR=
+exec tess setup shell --json
+json stdout .shell zsh
+json stdout .written true
+json stdout .line 'alias t=tess  # tess setup shell'
+json stdout .warning null
+grep '^alias t=tess  # tess setup shell$' $HOME/.zshrc
+exec tess setup shell --check
+
+# Plain output says which file, and how to get the alias now.
+exec tess setup shell --remove
+stdout '^~/.zshrc: tess removed$'
+exec tess setup shell
+stdout '^~/.zshrc: written$'
+stdout '^alias t=tess takes effect in new zsh shells; for this one, run: source ~/.zshrc$'
+
+# Idempotent, and an existing file is kept, newline or not.
+exec tess setup shell
+stdout '^~/.zshrc: unchanged$'
+exec tess setup shell --json
+json stdout .written false
+cp $HOME/.zshrc before
+cmp $HOME/.zshrc before
+exec tess setup shell --remove --json
+json stdout .removed true
+cp no-newline.rc $HOME/.zshrc
+exec tess setup shell
+grep '^export EDITOR=vi$' $HOME/.zshrc
+grep '^alias t=tess  # tess setup shell$' $HOME/.zshrc
+exec tess setup shell --remove
+stdout '^~/.zshrc: tess removed$'
+grep '^export EDITOR=vi$' $HOME/.zshrc
+! grep 'tess' $HOME/.zshrc
+exec tess setup shell --remove
+stdout '^~/.zshrc: nothing to remove$'
+exec tess setup shell --remove --json
+json stdout .removed false
+
+# --check: exit 1 with setup_needed when the line is missing.
+! exec tess setup shell --check --json
+json stderr .error.code setup_needed
+! exec tess setup shell --check
+stderr 'error: t is not aliased to tess in ~/.zshrc'
+stderr 'hint: run tess setup shell'
+
+# An existing t is left alone: a definition in the file, or a command on PATH.
+cp taken.rc $HOME/.zshrc
+! exec tess setup shell --json
+json stderr .error.code name_taken
+stderr 'alias t=''todo.sh'''
+! grep 'tess' $HOME/.zshrc
+cp function.rc $HOME/.zshrc
+! exec tess setup shell
+stderr 'error: t is already defined in ~/.zshrc: t\(\) \{'
+cp no-newline.rc $HOME/.zshrc
+mkdir bin
+cp t.sh bin/t
+chmod 755 bin/t
+env ORIGPATH=$PATH
+env PATH=$WORK/bin:$PATH
+! exec tess setup shell --json
+json stderr .error.code name_taken
+stderr 'bin/t'
+env PATH=$ORIGPATH
+
+# ZDOTDIR moves zsh's file.
+env ZDOTDIR=$WORK/zdot
+mkdir zdot
+exec tess setup shell
+stdout 'zdot/.zshrc: written$'
+grep 'alias t=tess' zdot/.zshrc
+env ZDOTDIR=
+
+# --shell picks another shell; fish gets a conf.d file and the space form.
+exec tess setup shell --shell fish --json
+json stdout .shell fish
+json stdout .line 'alias t tess  # tess setup shell'
+grep '^alias t tess  # tess setup shell$' $HOME/.config/fish/conf.d/tess.fish
+exec tess setup shell --shell fish --remove
+stdout '^~/.config/fish/conf.d/tess.fish: tess removed$'
+exec tess setup shell --shell tcsh
+grep '^alias t tess  # tess setup shell$' $HOME/.tcshrc
+! exec tess setup shell --shell csh --check
+exec tess setup shell --shell sh
+grep '^alias t=tess  # tess setup shell$' $HOME/.profile
+
+# bash warns when login shells will not read .bashrc.
+exec tess setup shell --shell bash --json
+json stdout .warning 'bash login shells, which the macOS Terminal opens, read ~/.profile and not ~/.bashrc; add "source ~/.bashrc" to it to have the alias there too'
+exec tess setup shell --shell bash --remove
+cp profile-sources-bashrc $HOME/.bash_profile
+exec tess setup shell --shell bash --json
+json stdout .warning null
+
+# A shell tess has no file for, or no $SHELL at all.
+env SHELL=/usr/bin/nu
+! exec tess setup shell --json
+json stderr .error.code unsupported_shell
+stderr 'tess has no alias file for nu'
+env SHELL=
+! exec tess setup shell
+stderr 'error: SHELL is not set'
+stderr 'hint: --shell NAME picks one of bash, zsh, fish, sh, csh, tcsh'
+! exec tess setup shell --shell powershell
+stderr 'usage: tess setup shell'
+! exec tess setup shell --check --remove
+stderr 'usage:'
+
+-- no-newline.rc --
+export EDITOR=vi
+-- taken.rc --
+export EDITOR=vi
+alias t='todo.sh'
+-- function.rc --
+t() {
+  todo "$@"
+}
+-- t.sh --
+#!/bin/sh
+echo t
+-- profile-sources-bashrc --
+[ -f ~/.bashrc ] && source ~/.bashrc

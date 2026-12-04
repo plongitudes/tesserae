@@ -19,6 +19,8 @@ go install github.com/plongitudes/tesserae/cmd/tess@latest
 
 That puts `tess` in `$GOBIN`, or `$GOPATH/bin` (usually `~/go/bin`); make sure it is on your `PATH`. From a checkout, `scripts/build.sh` does the same with the commit you have. `tess version` says which build you are running.
 
+If you will type it all day, `tess setup shell` adds `alias t=tess` to your shell's rc file (bash, zsh, fish, sh, csh or tcsh, from `$SHELL` or `--shell`), unless `t` already means something there; `--remove` takes it out again.
+
 ## Quick start
 
 ```sh

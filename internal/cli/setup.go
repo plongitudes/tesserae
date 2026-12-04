@@ -389,20 +389,24 @@ type removeResult struct {
 
 func (a *app) setupCommand() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "setup claude [--check|--remove]",
-		Short: "Write the files that let a coding agent use tess",
-		Long: `Write the files that let a coding agent use tess.
+		Use:   "setup claude [--check|--remove]\nsetup shell [--shell NAME] [--check|--remove]",
+		Short: "Write the files that make tess easy to call: for an agent, or for you",
+		Long: `Write the files that make tess easy to call: for an agent, or for you.
 
-Claude Code is the one agent there is a setup for; see tess setup claude --help.`,
+setup claude writes the Claude Code skill, hooks and allow rule into the
+repository; setup shell makes t a shorthand for tess in your own shell. Each
+has --check and --remove; see tess setup claude --help and tess setup shell --help.`,
 		Example: `  tess setup claude
   tess setup claude --check
-  tess setup claude --remove`,
+  tess setup shell
+  tess setup shell --remove`,
 		Args: func(cmd *cobra.Command, args []string) error {
 			return usage("setup takes what to set up")
 		},
 		RunE: func(cmd *cobra.Command, args []string) error { return nil },
 	}
 	cmd.AddCommand(a.setupClaudeCommand())
+	cmd.AddCommand(a.setupShellCommand())
 	return cmd
 }
 
