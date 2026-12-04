@@ -414,7 +414,7 @@ func TestOpenReadsTheObjectFormatAndHashesWithIt(t *testing.T) {
 func TestInboxNameIsTheActorMadeSafeAndTheCopyID(t *testing.T) {
 	for actor, want := range map[string]string{
 		"claude:ea365d5c": "claude-ea365d5c-k3x9",
-		"Tony Etienne":    "Tony-Etienne-k3x9",
+		"Ada Lovelace":    "Ada-Lovelace-k3x9",
 		"a/b..c.lock":     "a-b--c-lock-k3x9",
 		"-:-":             "copy-k3x9",
 		"":                "copy-k3x9",

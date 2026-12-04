@@ -7,6 +7,8 @@
 /.ralph/
 # check.sh build output
 /bin/
+# a go build in the repo root; the binary carries the build machine's paths
+/tess
 # Claude Code: the skill and the hooks `tess setup claude` writes are shared; everything else there is per machine
 /.claude/*
 !/.claude/settings.json
