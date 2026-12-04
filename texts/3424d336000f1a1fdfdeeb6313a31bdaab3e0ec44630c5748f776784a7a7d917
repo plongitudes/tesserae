@@ -1,0 +1,8 @@
+- There is no `tess install` (installation is `go install`), so the alias lives at `tess setup shell`, beside `setup claude`, with the same --check/--remove shape. The setup parent's synopsis is now two lines, one per form.
+- No interactive prompt, by decision: running the command is the yes, --check is the look first. Nothing in tess reads a tty, and this keeps it so.
+- One shell per run: $SHELL's base name, or --shell NAME. Files: bash ~/.bashrc, zsh $ZDOTDIR/.zshrc, fish $XDG_CONFIG_HOME/fish/conf.d/tess.fish (a file of tess's own, since fish reads all of conf.d), sh ~/.profile, csh ~/.cshrc, tcsh ~/.tcshrc. Line form: `alias t=tess` for bash/zsh/sh, `alias t tess` for fish/csh/tcsh; the trailing `# tess setup shell` is the marker --check and --remove find.
+- "If no such alias exists" is checked from what a tess process can see: the rc file for an alias/function named exactly t (regexes in setup_shell.go, unit-tested), and PATH for a command t. Either refuses with name_taken. A t defined in a file the rc file sources is missed; running `$SHELL -ic 'type t'` was considered and rejected (interactive rc side effects with no tty, six output formats).
+- bash only: a warning when the login-shell file (first of ~/.bash_profile, ~/.bash_login, ~/.profile) does not mention .bashrc, since macOS Terminal opens login shells. Reported in JSON as `warning`, plain as a `warning:` line.
+- New stable codes: name_taken, unsupported_shell ($SHELL unset or unknown, or Windows). setup_needed, which setup claude already used, is now in the acceptance README's table too.
+- Windows refuses; nothing tests that path.
+- Docs: cli.md row and paragraph, acceptance/README.md row and codes, README Install, CHANGELOG. No ADR (easy to reverse), no glossary word.
