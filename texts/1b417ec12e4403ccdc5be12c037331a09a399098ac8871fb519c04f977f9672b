@@ -1,0 +1,6 @@
+- Searched tracked files for the owner's name, home path and email patterns (git grep); only two hits beyond example.com test fixtures.
+- The tess binary at the repo root was tracked by a stray go build (originally commit 59f1998, "-t is --tree on show, list and ready"), with the build machine's home path in it 717 times. Untracked (git rm --cached) and /tess added to .gitignore.
+- The user then chose to scrub it from history: git filter-repo --invert-paths --path tess --refs refs/heads/main in a fresh clone, force-pushed with --force-with-lease. 15 commits from 59f1998 onward got new hashes; the tree at HEAD is unchanged; refs/tess/sync was not touched (it never held the binary). Old commits stay fetchable on GitHub by SHA until its garbage collection runs, and any clone made before 2026-12-04 still has them.
+- The old history is kept in a mirror in the session scratchpad only; nothing in the repo refers to the old hashes.
+- internal/sync/gitref/gitref_test.go used a real name as an example actor; now a historical figure.
+- Not PII and left alone: the plongitudes handle (public), claude:<session8> actor IDs in docs and tests, *@example.com fixtures.
