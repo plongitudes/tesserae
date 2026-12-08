@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -27,27 +26,11 @@ type hookInput struct {
 // (sync.md, "Hooks"): a session must not wait on a slow remote.
 var syncDeadline = 10 * time.Second
 
-// endDeadline is how long the session-end hook's in-process sync gets in a
-// cloud session: under the 60 seconds `tess setup claude` asks Claude Code
-// for (endTimeout), so the sync ends on its own terms, with its result
-// recorded, rather than being killed (tess-9ig, 2026-12-08).
-var endDeadline = 50 * time.Second
-
-// detach starts a process that outlives this one. It is a variable so the
-// tests can see what would be started without starting it.
-var detach = startDetached
-
-// startDetached starts program in a session of its own, with no input and
-// its output discarded, and does not wait for it.
-func startDetached(program string, args ...string) error {
-	cmd := exec.Command(program, args...)
-	// Stdin, Stdout and Stderr are left nil, which is the null device.
-	cmd.SysProcAttr = detachedAttr()
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	return cmd.Process.Release()
-}
+// stopDeadline is how long the Stop hook's sync gets in a cloud session.
+// Claude Code gives a command hook on Stop ten minutes; the agent waits
+// for it, so the sync ends on its own terms well before that, with its
+// result recorded (tess-tls, 2026-12-08).
+var stopDeadline = 50 * time.Second
 
 // timedOut is what the Last sync fact says in place of a code when the
 // deadline ended the sync; the fact adds a hint to run `tess sync`, since
@@ -133,18 +116,18 @@ func ago(d time.Duration) string {
 
 func (a *app) hookCommand() *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "hook session-start|session-end",
+		Use:   "hook session-start|stop",
 		Short: "Plumbing for the Claude Code hooks that `tess setup claude` installs",
 		Long: `Plumbing for the Claude Code hooks that ` + "`tess setup claude`" + ` installs.
 
 A hook must never get in a session's way, so these print nothing when there
 is nothing to say, never write to stderr, and exit with status 0 whatever
-happens. session-start syncs and prints a few facts; session-end leaves a
-sync running behind it.`,
+happens. session-start syncs and prints a few facts; stop syncs at the end
+of a turn in a cloud session, when there is something to send.`,
 		Example: `  echo '{"source":"startup"}' | tess hook session-start
-  tess hook session-end`,
+  tess hook stop`,
 		Args: func(cmd *cobra.Command, args []string) error {
-			return usage("hook takes the event it is run for, session-start or session-end")
+			return usage("hook takes the event it is run for, session-start or stop")
 		},
 		RunE: func(cmd *cobra.Command, args []string) error { return nil },
 	}
@@ -170,18 +153,20 @@ error; ` + "`tess sync`" + ` says more. Prints nothing where there is no databas
 			},
 		},
 		&cobra.Command{
-			Use:   "session-end",
-			Short: "Leave a sync running at the end of a session",
-			Long: `Leave a sync running at the end of a session.
+			Use:   "stop",
+			Short: "Sync at the end of a turn in a cloud session, when there is something to send",
+			Long: `Sync at the end of a turn in a cloud session, when there is something to send.
 
-Starts ` + "`tess sync`" + ` on its own, with its output discarded, and exits at once
-without waiting for it. Does nothing where there is no database. In a Claude
-Code cloud session (CLAUDE_CODE_REMOTE is true) it runs the sync and waits,
-since the machine may not outlive the session.`,
-			Example: `  tess hook session-end`,
+In a Claude Code cloud session (CLAUDE_CODE_REMOTE is true), if an issue
+changed since this copy last sent its issues, runs the sync and waits for
+it, with a deadline under a minute: the session's machine is discarded with
+whatever was not sent, and nothing runs when a session is archived or
+deleted. With nothing to send, or outside a cloud session, or where there
+is no database, it exits at once and does nothing.`,
+			Example: `  tess hook stop`,
 			Args:    cobra.NoArgs,
 			RunE: func(cmd *cobra.Command, args []string) error {
-				sessionEnd(cmd.Context())
+				stop(cmd.Context())
 				return nil
 			},
 		},
@@ -189,13 +174,17 @@ since the machine may not outlive the session.`,
 	return cmd
 }
 
-// sessionEnd starts `tess sync` detached and does not wait for it. What
-// the sync did is in sync.last_result, for the next session's facts. In a
-// cloud session the sync runs here and now instead: the machine may be
-// gone a moment after the session, and a detached process with it, so the
-// inbox of ADR-0024 would never leave; the hook's own timeout bounds the
-// wait.
-func sessionEnd(ctx context.Context) {
+// stop is the Stop hook: the push point of a cloud session (ADR-0024). The
+// end of a session is not one there (real sessions showed neither archive
+// nor delete runs SessionEnd), so the end of each turn is, and only when
+// something is new since the copy last sent, so a turn that touched no
+// issue costs the agent nothing. Locally it does nothing: the skill says
+// to sync when a unit of work is finished, and a sync after every turn
+// would be noise and could meet a credential prompt.
+func stop(ctx context.Context) {
+	if !restricted() {
+		return
+	}
 	path, err := databasePath(ctx)
 	if err != nil {
 		return
@@ -204,21 +193,17 @@ func sessionEnd(ctx context.Context) {
 	if _, err := os.Stat(path); err != nil {
 		return // no database: nothing to sync
 	}
-	if restricted() {
-		now, err := clock()
-		if err != nil {
-			return
-		}
-		ctx, cancel := context.WithTimeout(ctx, endDeadline)
-		defer cancel()
-		_, _ = sync.Run(ctx, sync.Options{DBPath: path, Now: now, Actor: actor(ctx), NoPrompt: true, Restricted: true})
+	state, err := sync.ReadState(ctx, "", path)
+	if err != nil || state.Unsent == 0 {
 		return
 	}
-	program, err := os.Executable()
+	now, err := clock()
 	if err != nil {
 		return
 	}
-	_ = detach(program, "sync")
+	ctx, cancel := context.WithTimeout(ctx, stopDeadline)
+	defer cancel()
+	_, _ = sync.Run(ctx, sync.Options{DBPath: path, Now: now, Actor: actor(ctx), NoPrompt: true, Restricted: true})
 }
 
 // sessionStart prints the facts, whole or not at all. No database, no

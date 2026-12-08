@@ -12,17 +12,6 @@ import (
 	"github.com/plongitudes/tesserae/internal/sync"
 )
 
-// detached is every process a test's hooks asked to leave running. The
-// tests never start one: the program would be the test binary itself.
-var detached [][]string
-
-func init() {
-	detach = func(program string, args ...string) error {
-		detached = append(detached, args)
-		return nil
-	}
-}
-
 // start runs the session-start hook as Claude Code does at a startup.
 func start(t *testing.T) result {
 	t.Helper()
@@ -221,78 +210,83 @@ func TestSpellsOutHowLongAgo(t *testing.T) {
 	}
 }
 
-func TestHookSessionEndLeavesASyncRunningAndSaysNothing(t *testing.T) {
-	end := func() result { return tessIn(t, `{"reason":"other"}`, "hook", "session-end") }
-	detached = nil
-
-	inDir(t, isolate(t), "nowhere")
-	quiet(t, "outside a repository", end())
-	inRepo(t, "repo")
-	quiet(t, "with no database", end())
-	if len(detached) != 0 {
-		t.Errorf("started %v where there is nothing to sync", detached)
+// inboxOf is the commit the remote's one inbox branch is at, or "" when
+// there is none.
+func inboxOf(t *testing.T, root string) string {
+	t.Helper()
+	out, err := exec.Command("git", "-C", filepath.Join(root, "remote.git"), "for-each-ref", "--format=%(objectname) %(refname)", "refs/heads/tess/inbox/").Output()
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	tess(t, "init", "--prefix", "t")
-	quiet(t, "in a repository", end())
-	if len(detached) != 1 || strings.Join(detached[0], " ") != "sync" {
-		t.Errorf("started %v, want one `sync`", detached)
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if lines[0] == "" {
+		return ""
 	}
+	if len(lines) > 1 || !strings.Contains(lines[0], "refs/heads/tess/inbox/tester-") {
+		t.Fatalf("the remote's inbox branches are %q", out)
+	}
+	return strings.Fields(lines[0])[0]
 }
 
-// In a cloud session the sync runs in the hook itself (ADR-0024): the
-// machine may not outlive the session, so nothing is left running.
-func TestHookSessionEndInACloudSessionSyncsAndWaits(t *testing.T) {
+// The Stop hook is the push point of a cloud session (ADR-0024; tess-tls,
+// 2026-12-08): it syncs at the end of a turn when something is new since
+// the copy last sent, and otherwise does nothing, so a turn that touched
+// no issue costs nothing.
+func TestHookStopInACloudSessionSendsWhatIsNewAndOnlyThat(t *testing.T) {
 	root := copies(t, "cloud")
 	inCopy(t, root, "cloud", "2026-01-01T00:00:00Z")
 	t.Setenv("CLAUDE_CODE_REMOTE", "true")
+	stopHook := func(what string) { quiet(t, what, tessIn(t, `{"stop_hook_active":false}`, "hook", "stop")) }
+
 	newID(t, "From the cloud")
-	detached = nil
-	quiet(t, "in a cloud session", tessIn(t, `{"reason":"other"}`, "hook", "session-end"))
-	if len(detached) != 0 {
-		t.Errorf("started %v in a cloud session", detached)
+	stopHook("with a new issue")
+	first := inboxOf(t, root)
+	if first == "" {
+		t.Fatal("after the hook, the remote has no inbox branch")
 	}
-	out, err := exec.Command("git", "-C", filepath.Join(root, "remote.git"), "for-each-ref", "--format=%(refname)", "refs/heads/tess/inbox/").Output()
-	if err != nil || !strings.HasPrefix(strings.TrimSpace(string(out)), "refs/heads/tess/inbox/tester-") {
-		t.Errorf("after the hook, the remote's inbox branches are %q, %v", out, err)
+
+	t.Setenv("TESS_NOW", "2026-01-01T00:01:00Z")
+	stopHook("with nothing new")
+	if got := inboxOf(t, root); got != first {
+		t.Errorf("a turn that changed nothing moved the inbox from %s to %s", first, got)
+	}
+
+	newID(t, "Another from the cloud")
+	stopHook("with a second new issue")
+	if got := inboxOf(t, root); got == first {
+		t.Error("a turn with a new issue left the inbox where it was")
 	}
 }
 
-func TestHookSessionEndIsQuietWhenNothingCanBeStarted(t *testing.T) {
-	inInitialisedRepo(t)
-	was := detach
-	t.Cleanup(func() { detach = was })
-	detach = func(string, ...string) error { return os.ErrPermission }
-	quiet(t, "when the sync can't be started", tessIn(t, ``, "hook", "session-end"))
+func TestHookStopDoesNothingOutsideACloudSession(t *testing.T) {
+	root := copies(t, "laptop")
+	inCopy(t, root, "laptop", "2026-01-01T00:00:00Z")
+	newID(t, "From the laptop")
+	quiet(t, "on a laptop", tessIn(t, `{"stop_hook_active":false}`, "hook", "stop"))
+	if got := inboxOf(t, root); got != "" {
+		t.Errorf("the hook sent an inbox from a laptop: %s", got)
+	}
+	out, _ := exec.Command("git", "-C", filepath.Join(root, "remote.git"), "for-each-ref", "refs/tess/").Output()
+	if strings.TrimSpace(string(out)) != "" {
+		t.Errorf("the hook synced from a laptop: %q", out)
+	}
 }
 
-func TestStartDetachedDoesNotWaitForTheProcess(t *testing.T) {
-	dir := t.TempDir()
-	done := filepath.Join(dir, "done")
-	began := time.Now()
-	// The process outlives the call, and its output goes nowhere.
-	if err := startDetached("/bin/sh", "-c", "sleep 1; echo noise; echo noise >&2; echo ok > "+done); err != nil {
-		t.Fatal(err)
-	}
-	if waited := time.Since(began); waited > 900*time.Millisecond {
-		t.Errorf("startDetached took %v: it waited for the process", waited)
-	}
-	if _, err := os.Stat(done); err == nil {
-		t.Fatal("the process had finished before startDetached returned")
-	}
-	for range 100 {
-		if _, err := os.Stat(done); err == nil {
-			return
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	t.Error("the detached process never finished")
+func TestHookStopIsQuietWhereThereIsNothingToSync(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_REMOTE", "true")
+	stopHook := func() result { return tessIn(t, `{}`, "hook", "stop") }
+	inDir(t, isolate(t), "nowhere")
+	quiet(t, "outside a repository", stopHook())
+	inRepo(t, "repo")
+	quiet(t, "with no database", stopHook())
+	tess(t, "init", "--prefix", "t")
+	quiet(t, "with no remote", stopHook())
 }
 
 func TestHookTakesOnlyItsTwoEvents(t *testing.T) {
 	inInitialisedRepo(t)
 	wantError(t, tess(t, "hook", "--json"), "invalid_argument")
-	wantError(t, tess(t, "hook", "stop", "--json"), "invalid_argument")
+	wantError(t, tess(t, "hook", "session-end", "--json"), "invalid_argument")
 	wantError(t, tess(t, "hook", "session-start", "extra", "--json"), "invalid_argument")
 }
 

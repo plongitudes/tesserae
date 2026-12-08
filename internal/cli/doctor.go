@@ -416,7 +416,7 @@ func (r *report) otherTrackers(root string) {
 		if hooks == nil {
 			continue
 		}
-		for _, h := range agentHooks {
+		for _, h := range hookEvents() {
 			groups, _ := arrayIn(hooks, h.event)
 			for _, command := range hookCommandsIn(groups) {
 				if otherTracker.MatchString(command) {

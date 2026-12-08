@@ -225,10 +225,11 @@ func exchange(ctx context.Context, o Options, s settings, transport *gitref.Tran
 
 		// 3. Push, unless the remote already holds exactly this.
 		commit := theirsTree.Commit
+		sent := theirsTree.Commit // what the remote has from a restricted copy after this
 		if !theirsTree.Present() || !sameFiles(theirsTree.Files, files) {
 			message := gitref.Commit{Actor: o.Actor, When: at, Message: "tess sync: " + result.Summary() + "\n"}
 			if o.Restricted {
-				_, err = transport.PushInbox(ctx, inbox, theirsTree, files, message)
+				sent, err = transport.PushInbox(ctx, inbox, theirsTree, files, message)
 			} else {
 				commit, err = transport.Push(ctx, lkgTree, theirsTree, files, message)
 			}
@@ -246,6 +247,11 @@ func exchange(ctx context.Context, o Options, s settings, transport *gitref.Tran
 			continue
 		} else if err != nil {
 			return nil, err
+		}
+		if o.Restricted && sent != "" {
+			if err := recordSent(ctx, o.DBPath, sent); err != nil {
+				return nil, err
+			}
 		}
 		if commit != "" {
 			// A restricted copy with no remote snapshot yet has nothing

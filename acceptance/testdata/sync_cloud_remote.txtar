@@ -51,17 +51,31 @@ cd cloud3
 exec tess sync
 stdout 'added remote origin '$WORK'/remote.git from TESS_REMOTE'
 
-# The session-end hook adds it too, and syncs in the cloud without detaching.
+# The Stop hook adds it too, and sends what is new at the end of a turn
+# (tess-tls, 2026-12-08): once, not again on a turn that changed nothing.
 cd ..
 exec git init -q cloud4
 cd cloud4
 exec tess init --prefix t
 exec tess create 'From the cloud'
-exec tess hook session-end
+stdin $WORK/stop.json
+exec tess hook stop
+! stdout .
+! stderr .
 exec git remote get-url origin
 stdout $WORK/remote.git
-exec git -C ../remote.git for-each-ref refs/heads/tess/inbox/
-stdout 'refs/heads/tess/inbox/claude-ea365d5c-'
+exec git -C ../remote.git for-each-ref --format='%(objectname)' refs/heads/tess/inbox/
+stdout '^[0-9a-f]{40}$'
+cp stdout sent
+stdin $WORK/stop.json
+exec tess hook stop
+exec git -C ../remote.git for-each-ref --format='%(objectname)' refs/heads/tess/inbox/
+cmp stdout sent
+exec tess create 'Another from the cloud'
+stdin $WORK/stop.json
+exec tess hook stop
+exec git -C ../remote.git for-each-ref --format='%(objectname)' refs/heads/tess/inbox/
+! cmp stdout sent
 
 # Without TESS_REMOTE nothing is added: the hook is silent, sync has no remote.
 cd ..
@@ -85,6 +99,13 @@ exec tess init --prefix t
 ! exec tess sync --json
 json stderr .error.code no_remote
 ! exec git remote get-url origin
+exec tess create 'Local only'
+stdin $WORK/stop.json
+exec tess hook stop
+! stdout .
+! exec git remote get-url origin
 
 -- start.json --
 {"source":"startup"}
+-- stop.json --
+{"stop_hook_active":false}

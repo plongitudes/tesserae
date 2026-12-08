@@ -16,13 +16,12 @@
         ]
       }
     ],
-    "SessionEnd": [
+    "Stop": [
       {
         "hooks": [
           {
             "type": "command",
-            "command": "command -v tess >/dev/null 2>&1 && tess hook session-end || true",
-            "timeout": 60
+            "command": "command -v tess >/dev/null 2>&1 && tess hook stop || true"
           }
         ]
       }

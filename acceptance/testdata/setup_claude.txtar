@@ -23,14 +23,14 @@ grep 'tess sync' .claude/skills/tess/SKILL.md
 json .claude/settings.json .permissions.allow has 'Bash(npm test)'
 json .claude/settings.json .permissions.allow has 'Bash(tess *)'
 grep SessionStart .claude/settings.json
-grep SessionEnd .claude/settings.json
+grep '"Stop"' .claude/settings.json
+grep 'tess hook stop' .claude/settings.json
+! grep SessionEnd .claude/settings.json
 # The SessionStart hook installs tess in a cloud session that lacks it (tess-4v5).
 grep 'CLAUDE_CODE_REMOTE.*go install github.com/plongitudes/tesserae/cmd/tess@latest.*tess hook session-start' .claude/settings.json
 json .claude/settings.json .env.KEEP_ME yes
-# The SessionEnd hook carries a 60-second timeout (tess-9ig, 2026-12-08), and
 # origin's URL is recorded, normalised, for cloud sessions seeded from a
 # bundle (tess-jr6, 2026-12-08).
-json .claude/settings.json .hooks.SessionEnd[0].hooks[0].timeout 60
 json .claude/settings.json .env.TESS_REMOTE https://github.com/acme/widgets
 
 # Idempotent: running again changes nothing and never duplicates hooks.
@@ -46,14 +46,20 @@ exec tess setup claude --check
 
 # A hook that runs `tess hook ...` is tess's however it is wrapped: a variant
 # is replaced by the current form, and the run says so (tess-gdo, 2026-12-01).
+# A SessionEnd hook of tess's, written until 2026-12-08, is taken out and the
+# run says so; another SessionEnd hook stays (tess-tls).
 exec tess setup claude --json
 json stdout .replaced []
+json stdout .removed []
 cp wrapped.json .claude/settings.json
 ! exec tess setup claude --check
 stderr 'a SessionStart hook that ran tess hook session-start is not as tess writes it'
 exec tess setup claude
 stdout '^replaced a SessionStart hook that ran tess hook session-start$'
+stdout '^removed a SessionEnd hook that ran tess hook session-end$'
 ! grep 'tee' .claude/settings.json
+! grep 'session-end' .claude/settings.json
+grep 'echo bye' .claude/settings.json
 exec tess setup claude --check
 
 # A TESS_REMOTE that names another repository than origin is out of date.
@@ -80,4 +86,4 @@ json .claude/settings.json .env.KEEP_ME yes
   "env": { "KEEP_ME": "yes" }
 }
 -- wrapped.json --
-{"permissions":{"allow":["Bash(npm test)","Bash(tess *)"]},"hooks":{"SessionStart":[{"matcher":"startup|resume|compact","hooks":[{"type":"command","command":"tess hook session-start | tee -a /tmp/hooks.log"}]}],"SessionEnd":[{"hooks":[{"type":"command","command":"command -v tess >/dev/null 2>&1 && tess hook session-end || true","timeout":60}]}]},"env":{"KEEP_ME":"yes","TESS_REMOTE":"https://github.com/acme/widgets"}}
+{"permissions":{"allow":["Bash(npm test)","Bash(tess *)"]},"hooks":{"SessionStart":[{"matcher":"startup|resume|compact","hooks":[{"type":"command","command":"tess hook session-start | tee -a /tmp/hooks.log"}]}],"Stop":[{"hooks":[{"type":"command","command":"command -v tess >/dev/null 2>&1 && tess hook stop || true"}]}],"SessionEnd":[{"hooks":[{"type":"command","command":"command -v tess >/dev/null 2>&1 && tess hook session-end || true"},{"type":"command","command":"echo bye"}]}]},"env":{"KEEP_ME":"yes","TESS_REMOTE":"https://github.com/acme/widgets"}}

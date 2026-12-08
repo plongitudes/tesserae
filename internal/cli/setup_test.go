@@ -69,7 +69,7 @@ func TestSetupClaudeWritesTheSkillAndTheSettings(t *testing.T) {
 	inRepo(t, "repo")
 
 	got := setup(t)
-	want := object{"written": []any{skillFile, settingsFile}, "unchanged": []any{}, "replaced": []any{}}
+	want := object{"written": []any{skillFile, settingsFile}, "unchanged": []any{}, "replaced": []any{}, "removed": []any{}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("setup claude printed %v, want %v", got, want)
 	}
@@ -110,15 +110,18 @@ func TestSetupClaudeWritesTheSkillAndTheSettings(t *testing.T) {
 		"matcher": "startup|resume|compact",
 		"hooks":   []any{object{"type": "command", "command": startCommand}},
 	}}
-	wantEnd := []any{object{
-		"hooks": []any{object{"type": "command", "command": "command -v tess >/dev/null 2>&1 && tess hook session-end || true", "timeout": float64(endTimeout)}},
+	wantStop := []any{object{
+		"hooks": []any{object{"type": "command", "command": stopCommand}},
 	}}
 	hooks := s["hooks"].(object)
 	if !reflect.DeepEqual(hooks["SessionStart"], wantStart) {
 		t.Errorf("SessionStart is %v", hooks["SessionStart"])
 	}
-	if !reflect.DeepEqual(hooks["SessionEnd"], wantEnd) {
-		t.Errorf("SessionEnd is %v", hooks["SessionEnd"])
+	if !reflect.DeepEqual(hooks["Stop"], wantStop) {
+		t.Errorf("Stop is %v", hooks["Stop"])
+	}
+	if _, ok := hooks["SessionEnd"]; ok {
+		t.Errorf("a SessionEnd hook is written: %v", hooks["SessionEnd"])
 	}
 	if raw := fileText(t, settingsFile); !strings.Contains(raw, ">/dev/null 2>&1 &&") || !strings.HasSuffix(raw, "}\n") {
 		t.Errorf("settings.json is not written plainly:\n%s", raw)
@@ -169,7 +172,7 @@ func TestSetupClaudeKeepsWhatIsAlreadyInTheSettings(t *testing.T) {
 	// numbers and commands are kept as written.
 	raw := fileText(t, settingsFile)
 	last := -1
-	for _, key := range []string{`"model"`, `"env"`, `"KEEP_ME"`, `"A_NUMBER": 1.50`, `"permissions"`, `"deny"`, `"allow"`, `"hooks"`, `"SessionStart"`, `echo hi >&2 && true`, `"SessionEnd"`} {
+	for _, key := range []string{`"model"`, `"env"`, `"KEEP_ME"`, `"A_NUMBER": 1.50`, `"permissions"`, `"deny"`, `"allow"`, `"hooks"`, `"SessionStart"`, `echo hi >&2 && true`, `"Stop"`} {
 		at := strings.Index(raw, key)
 		if at <= last {
 			t.Errorf("%s is out of place or missing in:\n%s", key, raw)
@@ -200,7 +203,7 @@ func TestSetupClaudeAgainWritesNothing(t *testing.T) {
 	writeFile(t, settingsFile, relaid)
 
 	got := setup(t)
-	want := object{"written": []any{}, "unchanged": []any{skillFile, settingsFile}, "replaced": []any{}}
+	want := object{"written": []any{}, "unchanged": []any{skillFile, settingsFile}, "replaced": []any{}, "removed": []any{}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("the second run printed %v, want %v", got, want)
 	}
@@ -225,7 +228,7 @@ func TestSetupClaudeCheckFailsUntilEverythingIsCurrent(t *testing.T) {
 
 	setup(t)
 	got := setup(t, "--check")
-	want := object{"written": []any{}, "unchanged": []any{skillFile, settingsFile}, "replaced": []any{}}
+	want := object{"written": []any{}, "unchanged": []any{skillFile, settingsFile}, "replaced": []any{}, "removed": []any{}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("--check printed %v, want %v", got, want)
 	}
@@ -245,7 +248,7 @@ func TestSetupClaudeCheckFailsUntilEverythingIsCurrent(t *testing.T) {
 	}
 
 	got = setup(t)
-	want = object{"written": []any{skillFile}, "unchanged": []any{settingsFile}, "replaced": []any{}}
+	want = object{"written": []any{skillFile}, "unchanged": []any{settingsFile}, "replaced": []any{}, "removed": []any{}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("setup after an edit printed %v, want %v", got, want)
 	}
@@ -257,16 +260,21 @@ func TestSetupClaudeReplacesAnOutOfDateOrDoubledHook(t *testing.T) {
 		t.Fatal(err)
 	}
 	// An older tess wrote the start hook bare and without a matcher, inside
-	// a group that also holds someone else's hook; the end hook is there twice.
+	// a group that also holds someone else's hook; the stop hook is there
+	// twice; and a SessionEnd hook, which tess wrote until 2026-12-08 and no
+	// longer does, is there to be taken out.
 	writeFile(t, settingsFile, `{
   "permissions": {"allow": ["Bash(tess *)"]},
   "hooks": {
     "SessionStart": [
       {"hooks": [{"type": "command", "command": "tess hook session-start"}, {"type": "command", "command": "echo mine"}]}
     ],
+    "Stop": [
+      {"hooks": [{"command": "command -v tess >/dev/null 2>&1 && tess hook stop || true", "type": "command"}]},
+      {"hooks": [{"type": "command", "command": "command -v tess >/dev/null 2>&1 && tess hook stop || true"}]}
+    ],
     "SessionEnd": [
-      {"hooks": [{"command": "command -v tess >/dev/null 2>&1 && tess hook session-end || true", "type": "command"}]},
-      {"hooks": [{"type": "command", "command": "command -v tess >/dev/null 2>&1 && tess hook session-end || true"}]}
+      {"hooks": [{"type": "command", "command": "command -v tess >/dev/null 2>&1 && tess hook session-end || true"}, {"type": "command", "command": "echo bye"}]}
     ]
   }
 }
@@ -276,9 +284,13 @@ func TestSetupClaudeReplacesAnOutOfDateOrDoubledHook(t *testing.T) {
 		t.Errorf("--check doesn't name the hook it would replace: %q", msg)
 	}
 	got := ok[object](t, "setup", "claude")
-	wantReplaced := []any{"a SessionStart hook that ran tess hook session-start", "a SessionEnd hook that ran tess hook session-end"}
+	wantReplaced := []any{"a SessionStart hook that ran tess hook session-start", "a Stop hook that ran tess hook stop"}
 	if !reflect.DeepEqual(got["replaced"], wantReplaced) {
 		t.Errorf("replaced is %v, want %v", got["replaced"], wantReplaced)
+	}
+	wantRemoved := []any{"a SessionEnd hook that ran tess hook session-end"}
+	if !reflect.DeepEqual(got["removed"], wantRemoved) {
+		t.Errorf("removed is %v, want %v", got["removed"], wantRemoved)
 	}
 
 	s := settings(t)
@@ -286,9 +298,11 @@ func TestSetupClaudeReplacesAnOutOfDateOrDoubledHook(t *testing.T) {
 	if got := hookCommands(t, s, "SessionStart"); !reflect.DeepEqual(got, wantStart) {
 		t.Errorf("SessionStart commands are %q, want %q", got, wantStart)
 	}
-	wantEnd := []string{"command -v tess >/dev/null 2>&1 && tess hook session-end || true"}
-	if got := hookCommands(t, s, "SessionEnd"); !reflect.DeepEqual(got, wantEnd) {
-		t.Errorf("SessionEnd commands are %q, want %q", got, wantEnd)
+	if got := hookCommands(t, s, "Stop"); !reflect.DeepEqual(got, []string{stopCommand}) {
+		t.Errorf("Stop commands are %q, want %q", got, []string{stopCommand})
+	}
+	if got := hookCommands(t, s, "SessionEnd"); !reflect.DeepEqual(got, []string{"echo bye"}) {
+		t.Errorf("SessionEnd commands are %q, want only the other one, %q", got, []string{"echo bye"})
 	}
 	if allow := s["permissions"].(object)["allow"]; !reflect.DeepEqual(allow, []any{"Bash(tess *)"}) {
 		t.Errorf("permissions.allow is %v", allow)
@@ -301,8 +315,8 @@ func TestSetupClaudeTakesAHookWithItsKeysInAnotherOrderAsCurrent(t *testing.T) {
 	setup(t)
 	reordered := strings.Replace(fileText(t, settingsFile),
 		`"type": "command",
-            "command": "command -v tess >/dev/null 2>&1 && tess hook session-end || true"`,
-		`"command": "command -v tess >/dev/null 2>&1 && tess hook session-end || true",
+            "command": "command -v tess >/dev/null 2>&1 && tess hook stop || true"`,
+		`"command": "command -v tess >/dev/null 2>&1 && tess hook stop || true",
             "type": "command"`, 1)
 	if reordered == fileText(t, settingsFile) {
 		t.Fatalf("the test didn't reorder anything in:\n%s", reordered)
@@ -428,6 +442,9 @@ func TestSetupClaudePlainOutputNamesEachFile(t *testing.T) {
 // install (tess-4v5) and then the guarded hook.
 const startCommand = cloudInstall + "command -v tess >/dev/null 2>&1 && tess hook session-start || true"
 
+// stopCommand is the Stop hook as setup writes it.
+const stopCommand = "command -v tess >/dev/null 2>&1 && tess hook stop || true"
+
 func TestTheSessionStartHookInstallsTessInACloudSessionThatLacksIt(t *testing.T) {
 	// tess-4v5: the install is shell in the hook command, since it runs
 	// before tess can. It is gated on the cloud variable and a missing tess,
@@ -449,11 +466,10 @@ func TestTheSessionStartHookInstallsTessInACloudSessionThatLacksIt(t *testing.T)
 	if !strings.HasSuffix(startCommand, "command -v tess >/dev/null 2>&1 && tess hook session-start || true") {
 		t.Errorf("SessionStart command doesn't end in the guarded hook: %q", startCommand)
 	}
-	// SessionEnd installs nothing: tess that was not there at the start is
-	// not going to be there at the end, and the session is over anyway.
-	end := agentHooks[1].group().values["hooks"].([]any)[0].(*jsonObject).values["command"].(string)
-	if strings.Contains(end, "go install") {
-		t.Errorf("SessionEnd command installs tess: %q", end)
+	// Stop installs nothing: tess that was not there at the start is not
+	// going to be there at the end of a turn either.
+	if strings.Contains(stopCommand, "go install") {
+		t.Errorf("Stop command installs tess: %q", stopCommand)
 	}
 }
 

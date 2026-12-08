@@ -32,6 +32,11 @@ type State struct {
 	// Changed is the number of issues that differ from the last known good
 	// snapshot: what the next sync would push. Without one, every issue.
 	Changed int
+	// Unsent is what a restricted copy's next sync would send: the issues
+	// that differ from what it last sent (ConfigInboxSent). A copy that
+	// has sent nothing yet has Unsent equal to Changed. It is what the
+	// Stop hook asks before it syncs (tess-tls, 2026-12-08).
+	Unsent int
 	// Running is the sync holding the lock right now, if any.
 	Running *LockHolder
 }
@@ -52,7 +57,7 @@ func ReadState(ctx context.Context, dir, dbPath string) (*State, error) {
 		if snap, err = loadIn(ctx, tx); err != nil {
 			return err
 		}
-		for _, key := range []string{"schema_version", ConfigLastAt, ConfigLastResult} {
+		for _, key := range []string{"schema_version", ConfigLastAt, ConfigLastResult, ConfigInboxSent} {
 			value, _, err := sqlite.ConfigIn(ctx, tx, key)
 			if err != nil {
 				return err
@@ -90,7 +95,17 @@ func ReadState(ctx context.Context, dir, dbPath string) (*State, error) {
 		return nil, err
 	}
 	state.HasLKG = commit != ""
-	state.Changed = issuesChangedIDs(ids, snap.Files(), func(data []byte) string { return git.HashBlob(format, data) })
+	hash := func(data []byte) string { return git.HashBlob(format, data) }
+	state.Changed = issuesChangedIDs(ids, snap.Files(), hash)
+	state.Unsent = state.Changed
+	if sent := config[ConfigInboxSent]; sent != "" {
+		// The commit was written or fetched here, so its tree is local;
+		// one that is gone (a repository rebuilt around the database)
+		// falls back to the LKG.
+		if sentIDs, err := (git.Repo{Dir: dir}).ListTree(ctx, sent); err == nil {
+			state.Unsent = issuesChangedIDs(sentIDs, snap.Files(), hash)
+		}
+	}
 	if holder, held, err := LockHeld(dbPath); err != nil {
 		return nil, err
 	} else if held {

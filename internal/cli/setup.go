@@ -4,14 +4,12 @@ import (
 	"bytes"
 	"context"
 	_ "embed"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -46,20 +44,28 @@ type agentHook struct {
 	matcher  string // which sessions it runs for; none means all
 	run      string // the tess command; also how tess knows the hook is its own
 	installs bool   // in a cloud session without tess, install it first
-	timeout  int    // seconds Claude Code gives the hook; 0 for its default
 }
 
-// The SessionEnd timeout: Claude Code gives SessionEnd hooks 1.5 seconds
-// between them unless an entry names a longer timeout, up to 60, and in a
-// cloud session the sync runs inside that hook (ADR-0024). The first real
-// cloud session lost its last change to the default (tess-9ig,
-// 2026-12-08). Locally the hook detaches the sync and is done in an
-// instant, so the timeout costs nothing there.
-const endTimeout = 60
-
+// The two hooks. Stop, which runs when the agent finishes a turn, is the
+// push point for a cloud session (ADR-0024): real sessions showed that
+// neither archiving nor deleting one runs SessionEnd there, so the
+// SessionEnd hook of ADR-0019 was taken out (tess-tls, 2026-12-08) and is
+// in retiredHooks so that setup removes it from settings it wrote before.
 var agentHooks = []agentHook{
 	{event: "SessionStart", matcher: "startup|resume|compact", run: "tess hook session-start", installs: true},
-	{event: "SessionEnd", run: "tess hook session-end", timeout: endTimeout},
+	{event: "Stop", run: "tess hook stop"},
+}
+
+// retiredHooks are hooks tess wrote once and no longer does. Setup takes
+// them out and says so; doctor still reads their events for other
+// trackers' hooks.
+var retiredHooks = []agentHook{
+	{event: "SessionEnd", run: "tess hook session-end"},
+}
+
+// hookEvents is every event tess has ever written a hook for.
+func hookEvents() []agentHook {
+	return append(append([]agentHook{}, agentHooks...), retiredHooks...)
 }
 
 // remoteEnv is the settings variable that carries origin's URL into a cloud
@@ -104,11 +110,6 @@ func (h agentHook) group() *jsonObject {
 		command = cloudInstall + command
 	}
 	hook.set("command", command)
-	if h.timeout > 0 {
-		// A json.Number, as the parsed file holds one, so that a settings
-		// file written by this run compares equal to this group.
-		hook.set("timeout", json.Number(strconv.Itoa(h.timeout)))
-	}
 	group := newJSONObject()
 	if h.matcher != "" {
 		group.set("matcher", h.matcher)
@@ -207,14 +208,14 @@ func objectFor(o *jsonObject, key string) (*jsonObject, error) {
 // reports whether anything had to change. A hook that is there but not as
 // tess writes it now, or there twice, is replaced by the one current group,
 // and replaced names it, so a wrapper someone wrote is not lost in silence.
-func installSettings(settings *jsonObject, remoteURL string) (changed bool, replaced []string, err error) {
+func installSettings(settings *jsonObject, remoteURL string) (changed bool, replaced, removed []string, err error) {
 	permissions, err := objectFor(settings, "permissions")
 	if err != nil {
-		return false, nil, err
+		return false, nil, nil, err
 	}
 	allow, err := arrayIn(permissions, "allow")
 	if err != nil {
-		return false, nil, err
+		return false, nil, nil, err
 	}
 	if !containsJSON(allow, allowRule) {
 		permissions.set("allow", append(allow, allowRule))
@@ -223,12 +224,12 @@ func installSettings(settings *jsonObject, remoteURL string) (changed bool, repl
 
 	hooks, err := objectFor(settings, "hooks")
 	if err != nil {
-		return false, nil, err
+		return false, nil, nil, err
 	}
 	for _, h := range agentHooks {
 		groups, err := arrayIn(hooks, h.event)
 		if err != nil {
-			return false, nil, err
+			return false, nil, nil, err
 		}
 		n := h.count(groups)
 		if n == 1 && containsJSON(groups, h.group()) {
@@ -240,6 +241,19 @@ func installSettings(settings *jsonObject, remoteURL string) (changed bool, repl
 		hooks.set(h.event, append(h.strip(groups), h.group()))
 		changed = true
 	}
+	for _, h := range retiredHooks {
+		groups, err := arrayIn(hooks, h.event)
+		if err != nil {
+			return false, nil, nil, err
+		}
+		if h.count(groups) == 0 {
+			continue
+		}
+		removed = append(removed, fmt.Sprintf("a %s hook that ran %s", h.event, h.run))
+		setOrDrop(hooks, h.event, h.strip(groups))
+		changed = true
+	}
+	dropIfEmpty(settings, "hooks", hooks)
 
 	// origin's URL for cloud sessions (remoteEnv). One that names another
 	// repository is replaced and said, as a hook in another form is: a
@@ -248,7 +262,7 @@ func installSettings(settings *jsonObject, remoteURL string) (changed bool, repl
 	if remoteURL != "" {
 		env, err := objectFor(settings, "env")
 		if err != nil {
-			return false, nil, err
+			return false, nil, nil, err
 		}
 		if current, _ := env.values[remoteEnv].(string); current != remoteURL {
 			if current != "" {
@@ -258,7 +272,7 @@ func installSettings(settings *jsonObject, remoteURL string) (changed bool, repl
 			changed = true
 		}
 	}
-	return changed, replaced, nil
+	return changed, replaced, removed, nil
 }
 
 // canonicalRemoteURL is a remote's URL as remoteEnv records it: for GitHub,
@@ -328,7 +342,7 @@ func removeSettings(settings *jsonObject) (changed bool, err error) {
 		return false, err
 	}
 	if hooks != nil {
-		for _, h := range agentHooks {
+		for _, h := range hookEvents() {
 			groups, err := arrayIn(hooks, h.event)
 			if err != nil {
 				return false, err
@@ -386,8 +400,10 @@ type fileChange struct {
 	changed bool   // the file is not as this run wants it
 	content []byte // what to write when changed; nil to delete the file
 	// replaced names hooks of tess's that were there in another form and
-	// are rewritten, one per event.
+	// are rewritten, one per event; removed names hooks tess no longer
+	// writes and takes out.
 	replaced []string
+	removed  []string
 }
 
 // readFile reads a file that may not be there.
@@ -432,7 +448,7 @@ func settingsChange(root string, remove bool, remoteURL string) (fileChange, err
 		if remove {
 			change.changed, err = removeSettings(settings)
 		} else {
-			change.changed, change.replaced, err = installSettings(settings, remoteURL)
+			change.changed, change.replaced, change.removed, err = installSettings(settings, remoteURL)
 		}
 	}
 	if err != nil {
@@ -473,6 +489,7 @@ type setupResult struct {
 	Written   []string `json:"written"`
 	Unchanged []string `json:"unchanged"`
 	Replaced  []string `json:"replaced"` // hooks of tess's rewritten from another form
+	Removed   []string `json:"removed"`  // hooks tess no longer writes, taken out
 }
 
 type removeResult struct {
@@ -514,7 +531,7 @@ It writes two files at the top of the worktree, meant to be committed:
 
   .claude/skills/tess/SKILL.md   how to work with tess, loaded when needed
   .claude/settings.json          a Bash(tess *) allow rule, and SessionStart and
-                                 SessionEnd hooks that run ` + "`tess hook ...`" + `
+                                 Stop hooks that run ` + "`tess hook ...`" + `
 
 Both hooks do nothing on a machine without tess. The SessionStart hook has
 one exception: in a Claude Code cloud session (CLAUDE_CODE_REMOTE=true),
@@ -523,18 +540,20 @@ puts it on the session's PATH. If that fails it prints one line saying so
 and the session goes on without issue tracking. Installing tess in the
 environment's setup script is faster, since that is cached between sessions.
 
-The SessionEnd hook carries a 60-second timeout: Claude Code otherwise gives
-it 1.5 seconds, and in a cloud session the sync runs inside it. When the
-repository has an origin, its URL is recorded as TESS_REMOTE under env, for
-GitHub as https://github.com/OWNER/REPO: a cloud session started with
-` + "`claude --cloud`" + ` from a terminal has no git remote, and there the hooks and
-` + "`tess sync`" + ` add origin from it.
+The Stop hook runs when the agent finishes a turn. In a cloud session it
+syncs then, if an issue changed since the last sync, since the session's
+machine is discarded with whatever was not sent; elsewhere it does nothing.
+When the repository has an origin, its URL is recorded as TESS_REMOTE under
+env, for GitHub as https://github.com/OWNER/REPO: a cloud session started
+with ` + "`claude --cloud`" + ` from a terminal has no git remote, and there the hooks
+and ` + "`tess sync`" + ` add origin from it.
 
 Everything else in settings.json is kept. Running it again changes nothing
 unless a file is missing or out of date. Any hook whose command runs
 ` + "`tess hook ...`" + ` counts as tess's, however it is wrapped: one in another
 form, or more than one, is replaced by the one current hook, and the run
-says so; --remove takes them out.
+says so; one for an event tess no longer uses (SessionEnd, until 2026-12-08)
+is taken out, and the run says so; --remove takes them all out.
 
 If another issue tracker is wired into Claude Code here too, by hooks, a
 skill or an MCP server, the agent may follow either one; tess does not look
@@ -569,10 +588,11 @@ or tess, so that one tracker speaks.`,
 				}
 				changes = append(changes, change)
 			}
-			changed, unchanged, replaced := []string{}, []string{}, []string{}
+			changed, unchanged, replaced, removed := []string{}, []string{}, []string{}, []string{}
 			var problems []string
 			for _, c := range changes {
 				replaced = append(replaced, c.replaced...)
+				removed = append(removed, c.removed...)
 				switch {
 				case !c.changed:
 					unchanged = append(unchanged, c.path)
@@ -582,6 +602,9 @@ or tess, so that one tracker speaks.`,
 				case len(c.replaced) > 0:
 					changed = append(changed, c.path)
 					problems = append(problems, c.path+" is out of date: "+strings.Join(c.replaced, " and ")+" is not as tess writes it")
+				case len(c.removed) > 0:
+					changed = append(changed, c.path)
+					problems = append(problems, c.path+" is out of date: "+strings.Join(c.removed, " and ")+" is one tess no longer writes")
 				default:
 					changed = append(changed, c.path)
 					problems = append(problems, c.path+" is out of date")
@@ -595,7 +618,7 @@ or tess, so that one tracker speaks.`,
 						Hint:    "run `tess setup claude` to write what is missing or out of date",
 					}
 				}
-				return a.print(setupResult{Written: changed, Unchanged: unchanged, Replaced: replaced}, func(w io.Writer) {
+				return a.print(setupResult{Written: changed, Unchanged: unchanged, Replaced: replaced, Removed: removed}, func(w io.Writer) {
 					writePaths(w, "current", unchanged)
 				})
 			}
@@ -612,10 +635,13 @@ or tess, so that one tracker speaks.`,
 					writePaths(w, "nothing to remove", unchanged)
 				})
 			}
-			return a.print(setupResult{Written: changed, Unchanged: unchanged, Replaced: replaced}, func(w io.Writer) {
+			return a.print(setupResult{Written: changed, Unchanged: unchanged, Replaced: replaced, Removed: removed}, func(w io.Writer) {
 				writePaths(w, "written", changed)
 				for _, r := range replaced {
 					fmt.Fprintf(w, "replaced %s\n", r)
+				}
+				for _, r := range removed {
+					fmt.Fprintf(w, "removed %s\n", r)
 				}
 				writePaths(w, "unchanged", unchanged)
 			})

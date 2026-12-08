@@ -34,6 +34,14 @@ const (
 	// it failed.
 	ConfigLastResult = "sync.last_result"
 	ResultOK         = "ok"
+	// ConfigInboxSent is, on a restricted copy, the commit whose tree is
+	// what the remote last had from it: the inbox it last pushed, or the
+	// remote snapshot it found equal to its own files. A restricted copy's
+	// local ref follows the remote's snapshot, so against the LKG its own
+	// changes stay new until folded (ADR-0024); this is what tells whether
+	// anything is new since it last sent, which the Stop hook asks (tess-tls,
+	// 2026-12-08).
+	ConfigInboxSent = "sync.inbox_sent"
 )
 
 // ErrChangedDuringSync is Store refusing to write over an issue that a
@@ -401,4 +409,19 @@ func storedEventValue(v any) (sql.NullString, error) {
 		return sql.NullString{}, fmt.Errorf("sync: event value %v: %w", v, err)
 	}
 	return sql.NullString{String: string(b), Valid: true}, nil
+}
+
+// recordSent notes the commit a restricted copy's files were last sent as
+// (ConfigInboxSent). It is written after Store, on its own: a sync that
+// pushed but could not write its database has sent all the same, and the
+// next one sends the same again, which the fold makes harmless.
+func recordSent(ctx context.Context, dbPath, commit string) error {
+	store, err := openExisting(ctx, dbPath)
+	if err != nil {
+		return err
+	}
+	defer store.Close()
+	return store.Write(ctx, func(tx *sql.Tx) error {
+		return sqlite.SetConfig(ctx, tx, ConfigInboxSent, commit)
+	})
 }
