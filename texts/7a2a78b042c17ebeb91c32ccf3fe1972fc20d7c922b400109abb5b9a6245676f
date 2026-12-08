@@ -1,0 +1,5 @@
+- Cause, from the hooks reference: SessionEnd hooks share a 1.5-second budget, raised to a per-hook `timeout` in the entry, up to 60 seconds. The cloud sync (fetch + push through the proxy) runs inside that hook (ADR-0024) and was killed: the second comment of the tls test never left the VM.
+- `tess setup claude` writes `"timeout": 60` on the SessionEnd entry; stored as a json.Number so a file written by one run compares equal to the group the next run builds (an int did not, and every run rewrote the file).
+- The in-hook sync has its own 50-second deadline (endDeadline) so it ends with a recorded result inside the budget.
+- Existing settings files are in the old form and get `replaced a SessionEnd hook that ran tess hook session-end` on the next `setup claude`; this repo's was regenerated in the same commit.
+- Whether deleting a session from the web fires SessionEnd at all is undocumented; the retest under tls will tell.
