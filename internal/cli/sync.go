@@ -23,6 +23,9 @@ type syncResult struct {
 	// copy that pushed the sync ref. Inboxes are the ones this sync folded.
 	Inbox   *string     `json:"inbox"`
 	Inboxes []syncInbox `json:"inboxes"`
+	// RemoteAdded is the URL origin was added with first, in a cloud
+	// session whose repository had no remote (tess-jr6); null otherwise.
+	RemoteAdded *string `json:"remote_added"`
 }
 
 type syncInbox struct {
@@ -82,6 +85,10 @@ it; until then "pushed" counts what the branch carries.`,
 			if err != nil {
 				return err
 			}
+			added, err := adoptRemote(ctx)
+			if err != nil {
+				return err
+			}
 			res, err := sync.Run(ctx, sync.Options{
 				DBPath: path, Remote: remote, DryRun: dryRun, Now: now, Actor: actor(ctx), Restricted: restricted(),
 			})
@@ -91,6 +98,9 @@ it; until then "pushed" counts what the branch carries.`,
 			out := syncResult{
 				Remote: res.Remote, Fetched: res.Fetched, Pushed: res.Pushed, DryRun: res.DryRun,
 				Initialized: res.Initialized, Resolved: []syncResolution{}, Inboxes: []syncInbox{},
+			}
+			if added != "" {
+				out.RemoteAdded = &added
 			}
 			if res.Inbox != "" {
 				out.Inbox = &res.Inbox
@@ -105,6 +115,9 @@ it; until then "pushed" counts what the branch carries.`,
 				})
 			}
 			return a.print(out, func(w io.Writer) {
+				if added != "" {
+					fmt.Fprintf(w, "added remote origin %s from %s\n", added, remoteEnv)
+				}
 				if res.Initialized {
 					fmt.Fprintln(w, initialisedLine(path, res.Prefix))
 				}

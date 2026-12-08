@@ -161,7 +161,7 @@ func TestSyncPushesThenIsUpToDate(t *testing.T) {
 	created(t, "Shared")
 
 	r := must(t, "sync", "--json")
-	want := `{"remote":"origin","fetched":0,"pushed":1,"dry_run":false,"initialized":false,"resolved":[],"inbox":null,"inboxes":[]}` + "\n"
+	want := `{"remote":"origin","fetched":0,"pushed":1,"dry_run":false,"initialized":false,"resolved":[],"inbox":null,"inboxes":[],"remote_added":null}` + "\n"
 	if r.stdout != want || r.stderr != "" {
 		t.Errorf("stdout %q, stderr %q; want %q and nothing", r.stdout, r.stderr, want)
 	}
@@ -203,7 +203,7 @@ func TestSyncJSONCarriesTheResolutionAndNothingOnStderr(t *testing.T) {
 	r := must(t, "sync", "--json")
 	want := `{"remote":"origin","fetched":1,"pushed":1,"dry_run":false,"initialized":false,"resolved":[` +
 		`{"issue":"` + id + `","field":"title","kept":"From b","dropped":"From a","won":"remote","reason":"later",` +
-		`"kept_at":"2026-01-02T00:00:05Z","dropped_at":"2026-01-02T00:00:00Z"}],"inbox":null,"inboxes":[]}` + "\n"
+		`"kept_at":"2026-01-02T00:00:05Z","dropped_at":"2026-01-02T00:00:00Z"}],"inbox":null,"inboxes":[],"remote_added":null}` + "\n"
 	if r.stdout != want || r.stderr != "" {
 		t.Errorf("stdout:\n got %q\nwant %q\nstderr %q", r.stdout, want, r.stderr)
 	}
@@ -222,7 +222,7 @@ func TestSyncDryRunSaysWhatItWouldMoveAndMovesNothing(t *testing.T) {
 		t.Errorf("stdout %q, stderr %q", r.stdout, r.stderr)
 	}
 	r = must(t, "sync", "--dry-run", "--json")
-	want := `{"remote":"origin","fetched":1,"pushed":1,"dry_run":true,"initialized":false,"resolved":[],"inbox":null,"inboxes":[]}` + "\n"
+	want := `{"remote":"origin","fetched":1,"pushed":1,"dry_run":true,"initialized":false,"resolved":[],"inbox":null,"inboxes":[],"remote_added":null}` + "\n"
 	if r.stdout != want {
 		t.Errorf("stdout %q, want %q", r.stdout, want)
 	}

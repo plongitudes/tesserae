@@ -1,6 +1,7 @@
 # tess setup claude writes the committed skill and hooks (ADR-0019).
 
 exec git init -q .
+exec git remote add origin git@github.com:acme/widgets.git
 exec tess init --prefix t
 
 # An existing settings file must survive.
@@ -26,6 +27,11 @@ grep SessionEnd .claude/settings.json
 # The SessionStart hook installs tess in a cloud session that lacks it (tess-4v5).
 grep 'CLAUDE_CODE_REMOTE.*go install github.com/plongitudes/tesserae/cmd/tess@latest.*tess hook session-start' .claude/settings.json
 json .claude/settings.json .env.KEEP_ME yes
+# The SessionEnd hook carries a 60-second timeout (tess-9ig, 2026-12-08), and
+# origin's URL is recorded, normalised, for cloud sessions seeded from a
+# bundle (tess-jr6, 2026-12-08).
+json .claude/settings.json .hooks.SessionEnd[0].hooks[0].timeout 60
+json .claude/settings.json .env.TESS_REMOTE https://github.com/acme/widgets
 
 # Idempotent: running again changes nothing and never duplicates hooks.
 cp .claude/settings.json before.json
@@ -50,12 +56,22 @@ stdout '^replaced a SessionStart hook that ran tess hook session-start$'
 ! grep 'tee' .claude/settings.json
 exec tess setup claude --check
 
+# A TESS_REMOTE that names another repository than origin is out of date.
+exec git remote set-url origin https://github.com/acme/gadgets.git
+! exec tess setup claude --check
+stderr 'the TESS_REMOTE env, https://github.com/acme/widgets is not as tess writes it'
+exec tess setup claude
+stdout '^replaced the TESS_REMOTE env, https://github.com/acme/widgets$'
+json .claude/settings.json .env.TESS_REMOTE https://github.com/acme/gadgets
+exec tess setup claude --check
+
 # --remove takes out only what tess added.
 exec tess setup claude --remove --json
 ! exists .claude/skills/tess/SKILL.md
 json .claude/settings.json .permissions.allow '["Bash(npm test)"]'
 json .claude/settings.json .env.KEEP_ME yes
 ! grep 'tess sync' .claude/settings.json
+! grep TESS_REMOTE .claude/settings.json
 ! exec tess setup claude --check
 
 -- existing.json --
@@ -64,4 +80,4 @@ json .claude/settings.json .env.KEEP_ME yes
   "env": { "KEEP_ME": "yes" }
 }
 -- wrapped.json --
-{"permissions":{"allow":["Bash(npm test)","Bash(tess *)"]},"env":{"KEEP_ME":"yes"},"hooks":{"SessionStart":[{"matcher":"startup|resume|compact","hooks":[{"type":"command","command":"tess hook session-start | tee -a /tmp/hooks.log"}]}],"SessionEnd":[{"hooks":[{"type":"command","command":"command -v tess >/dev/null 2>&1 && tess hook session-end || true"}]}]}}
+{"permissions":{"allow":["Bash(npm test)","Bash(tess *)"]},"hooks":{"SessionStart":[{"matcher":"startup|resume|compact","hooks":[{"type":"command","command":"tess hook session-start | tee -a /tmp/hooks.log"}]}],"SessionEnd":[{"hooks":[{"type":"command","command":"command -v tess >/dev/null 2>&1 && tess hook session-end || true","timeout":60}]}]},"env":{"KEEP_ME":"yes","TESS_REMOTE":"https://github.com/acme/widgets"}}

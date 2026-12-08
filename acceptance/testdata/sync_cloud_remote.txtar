@@ -1,0 +1,90 @@
+# A cloud session started with `claude --cloud` is seeded from a bundle of
+# the local checkout: no git remote at all (tess-jr6, 2026-12-08). In a cloud
+# session (CLAUDE_CODE_REMOTE=true) with no remote and TESS_REMOTE set, which
+# `tess setup claude` records in the committed settings, the hooks and
+# `tess sync` add origin from it first.
+
+exec git init -q --bare remote.git
+exec git init -q laptop
+cd laptop
+exec git remote add origin $WORK/remote.git
+exec tess init --prefix t
+exec tess create 'From the laptop'
+exec tess sync
+stdout 'fetched 0 issues, pushed 1'
+
+# The session-start hook: origin added, database built from it, facts printed.
+cd ..
+exec git init -q cloud
+cd cloud
+env CLAUDE_CODE_REMOTE=true
+env TESS_ACTOR=claude:ea365d5c
+env TESS_REMOTE=$WORK/remote.git
+stdin $WORK/start.json
+exec tess hook session-start
+stdout '^Ready to start: 1$'
+stdout '^Last sync: just now$'
+stdout '^Remote: origin added from TESS_REMOTE, '$WORK'/remote.git$'
+! stderr .
+exec git remote get-url origin
+stdout $WORK/remote.git
+exists .git/tess.db
+
+# Once origin is there, nothing more is added or said.
+stdin $WORK/start.json
+exec tess hook session-start
+! stdout 'Remote:'
+
+# tess sync by hand: the same, and the JSON says what was added.
+cd ..
+exec git init -q cloud2
+cd cloud2
+exec tess sync --json
+json stdout .remote_added $WORK/remote.git
+json stdout .initialized true
+exec tess sync
+! stdout 'added remote'
+stdout 'up to date'
+cd ..
+exec git init -q cloud3
+cd cloud3
+exec tess sync
+stdout 'added remote origin '$WORK'/remote.git from TESS_REMOTE'
+
+# The session-end hook adds it too, and syncs in the cloud without detaching.
+cd ..
+exec git init -q cloud4
+cd cloud4
+exec tess init --prefix t
+exec tess create 'From the cloud'
+exec tess hook session-end
+exec git remote get-url origin
+stdout $WORK/remote.git
+exec git -C ../remote.git for-each-ref refs/heads/tess/inbox/
+stdout 'refs/heads/tess/inbox/claude-ea365d5c-'
+
+# Without TESS_REMOTE nothing is added: the hook is silent, sync has no remote.
+cd ..
+exec git init -q bare-cloud
+cd bare-cloud
+env TESS_REMOTE=
+stdin $WORK/start.json
+exec tess hook session-start
+! stdout .
+! exec tess sync
+! exec git remote get-url origin
+
+# Outside a cloud session TESS_REMOTE does nothing: a local repository with
+# no remote is a deliberate state.
+cd ..
+exec git init -q local
+cd local
+env CLAUDE_CODE_REMOTE=
+env TESS_REMOTE=$WORK/remote.git
+exec tess init --prefix t
+! exec tess sync --json
+json stderr .error.code no_remote
+! exec git remote get-url origin
+
+-- start.json --
+{"source":"startup"}

@@ -111,7 +111,7 @@ func TestSetupClaudeWritesTheSkillAndTheSettings(t *testing.T) {
 		"hooks":   []any{object{"type": "command", "command": startCommand}},
 	}}
 	wantEnd := []any{object{
-		"hooks": []any{object{"type": "command", "command": "command -v tess >/dev/null 2>&1 && tess hook session-end || true"}},
+		"hooks": []any{object{"type": "command", "command": "command -v tess >/dev/null 2>&1 && tess hook session-end || true", "timeout": float64(endTimeout)}},
 	}}
 	hooks := s["hooks"].(object)
 	if !reflect.DeepEqual(hooks["SessionStart"], wantStart) {
@@ -454,5 +454,29 @@ func TestTheSessionStartHookInstallsTessInACloudSessionThatLacksIt(t *testing.T)
 	end := agentHooks[1].group().values["hooks"].([]any)[0].(*jsonObject).values["command"].(string)
 	if strings.Contains(end, "go install") {
 		t.Errorf("SessionEnd command installs tess: %q", end)
+	}
+}
+
+// origin's URL is recorded in one form for GitHub, whichever one the
+// contributor's origin uses (tess-jr6, 2026-12-08).
+func TestGitHubRemoteURLsAreRecordedInOneForm(t *testing.T) {
+	want := "https://github.com/acme/widgets"
+	for _, url := range []string{
+		"git@github.com:acme/widgets.git",
+		"git@github.com:acme/widgets",
+		"ssh://git@github.com/acme/widgets.git",
+		"https://github.com/acme/widgets.git",
+		"https://github.com/acme/widgets",
+		"https://github.com/acme/widgets/",
+		"git://github.com/acme/widgets.git",
+	} {
+		if got := canonicalRemoteURL(url); got != want {
+			t.Errorf("%s recorded as %s, want %s", url, got, want)
+		}
+	}
+	for _, url := range []string{"https://gitlab.com/acme/widgets.git", "/srv/git/widgets.git", "user@host:widgets.git"} {
+		if got := canonicalRemoteURL(url); got != url {
+			t.Errorf("%s recorded as %s, want it unchanged", url, got)
+		}
 	}
 }

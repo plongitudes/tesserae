@@ -2,17 +2,21 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/plongitudes/tesserae/internal/git"
 	"github.com/plongitudes/tesserae/internal/tracker"
 )
 
@@ -42,12 +46,30 @@ type agentHook struct {
 	matcher  string // which sessions it runs for; none means all
 	run      string // the tess command; also how tess knows the hook is its own
 	installs bool   // in a cloud session without tess, install it first
+	timeout  int    // seconds Claude Code gives the hook; 0 for its default
 }
+
+// The SessionEnd timeout: Claude Code gives SessionEnd hooks 1.5 seconds
+// between them unless an entry names a longer timeout, up to 60, and in a
+// cloud session the sync runs inside that hook (ADR-0024). The first real
+// cloud session lost its last change to the default (tess-9ig,
+// 2026-12-08). Locally the hook detaches the sync and is done in an
+// instant, so the timeout costs nothing there.
+const endTimeout = 60
 
 var agentHooks = []agentHook{
 	{event: "SessionStart", matcher: "startup|resume|compact", run: "tess hook session-start", installs: true},
-	{event: "SessionEnd", run: "tess hook session-end"},
+	{event: "SessionEnd", run: "tess hook session-end", timeout: endTimeout},
 }
+
+// remoteEnv is the settings variable that carries origin's URL into a cloud
+// session seeded from a bundle, which has no remote of its own (tess-jr6,
+// 2026-12-08; sync.md, Hooks). It rides in `env` of the committed settings
+// because nothing in such a session names the repository, and because
+// Claude Code sets `env` for every command of the session, so the hooks
+// and a `tess sync` typed by the agent all see it. A file of tess's own
+// was the alternative; this adds nothing to the worktree.
+const remoteEnv = "TESS_REMOTE"
 
 // cloudInstall is the shell that puts tess on a Claude Code cloud session
 // that lacks it (tess-4v5, 2026-12-03). The cloud image has Go, and the
@@ -82,6 +104,11 @@ func (h agentHook) group() *jsonObject {
 		command = cloudInstall + command
 	}
 	hook.set("command", command)
+	if h.timeout > 0 {
+		// A json.Number, as the parsed file holds one, so that a settings
+		// file written by this run compares equal to this group.
+		hook.set("timeout", json.Number(strconv.Itoa(h.timeout)))
+	}
 	group := newJSONObject()
 	if h.matcher != "" {
 		group.set("matcher", h.matcher)
@@ -180,7 +207,7 @@ func objectFor(o *jsonObject, key string) (*jsonObject, error) {
 // reports whether anything had to change. A hook that is there but not as
 // tess writes it now, or there twice, is replaced by the one current group,
 // and replaced names it, so a wrapper someone wrote is not lost in silence.
-func installSettings(settings *jsonObject) (changed bool, replaced []string, err error) {
+func installSettings(settings *jsonObject, remoteURL string) (changed bool, replaced []string, err error) {
 	permissions, err := objectFor(settings, "permissions")
 	if err != nil {
 		return false, nil, err
@@ -213,7 +240,61 @@ func installSettings(settings *jsonObject) (changed bool, replaced []string, err
 		hooks.set(h.event, append(h.strip(groups), h.group()))
 		changed = true
 	}
+
+	// origin's URL for cloud sessions (remoteEnv). One that names another
+	// repository is replaced and said, as a hook in another form is: a
+	// wrong URL fails silently in a cloud session. No origin, nothing
+	// written and nothing said.
+	if remoteURL != "" {
+		env, err := objectFor(settings, "env")
+		if err != nil {
+			return false, nil, err
+		}
+		if current, _ := env.values[remoteEnv].(string); current != remoteURL {
+			if current != "" {
+				replaced = append(replaced, "the "+remoteEnv+" env, "+current)
+			}
+			env.set(remoteEnv, remoteURL)
+			changed = true
+		}
+	}
 	return changed, replaced, nil
+}
+
+// canonicalRemoteURL is a remote's URL as remoteEnv records it: for GitHub,
+// https://github.com/OWNER/REPO whichever of the SSH, HTTPS and git forms
+// origin uses, so two contributors' forms of one repository are one value
+// and the cloud proxy, which rewrites SSH to HTTPS anyway, gets what it
+// wants. Any other URL is kept as it is.
+func canonicalRemoteURL(url string) string {
+	url = strings.TrimSpace(url)
+	var path string
+	for _, prefix := range []string{"git@github.com:", "ssh://git@github.com/", "https://github.com/", "http://github.com/", "git://github.com/"} {
+		if strings.HasPrefix(url, prefix) {
+			path = strings.TrimPrefix(url, prefix)
+			break
+		}
+	}
+	if path == "" {
+		return url
+	}
+	path = strings.TrimSuffix(strings.TrimSuffix(path, "/"), ".git")
+	return "https://github.com/" + path
+}
+
+// originURL is the local origin's URL as remoteEnv records it, or "" when
+// there is no origin.
+func originURL(ctx context.Context) (string, error) {
+	remotes, err := git.Repo{}.Remotes(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, r := range remotes {
+		if r.Name == "origin" {
+			return canonicalRemoteURL(r.URL), nil
+		}
+	}
+	return "", nil
 }
 
 // removeSettings takes the allow rule and the hooks out of the settings and
@@ -257,6 +338,18 @@ func removeSettings(settings *jsonObject) (changed bool, err error) {
 			}
 			setOrDrop(hooks, h.event, h.strip(groups))
 			dropIfEmpty(settings, "hooks", hooks)
+			changed = true
+		}
+	}
+
+	env, err := objectIn(settings, "env")
+	if err != nil {
+		return false, err
+	}
+	if env != nil {
+		if _, ok := env.values[remoteEnv]; ok {
+			env.delete(remoteEnv)
+			dropIfEmpty(settings, "env", env)
 			changed = true
 		}
 	}
@@ -325,7 +418,7 @@ func skillChange(root string, remove bool) (fileChange, error) {
 // settingsChange plans the settings file: tess's entries merged in or taken
 // out, everything else as it was. A file left with nothing in it by a
 // removal is deleted.
-func settingsChange(root string, remove bool) (fileChange, error) {
+func settingsChange(root string, remove bool, remoteURL string) (fileChange, error) {
 	text, missing, err := readFile(root, settingsPath)
 	if err != nil {
 		return fileChange{}, err
@@ -339,7 +432,7 @@ func settingsChange(root string, remove bool) (fileChange, error) {
 		if remove {
 			change.changed, err = removeSettings(settings)
 		} else {
-			change.changed, change.replaced, err = installSettings(settings)
+			change.changed, change.replaced, err = installSettings(settings, remoteURL)
 		}
 	}
 	if err != nil {
@@ -430,6 +523,13 @@ puts it on the session's PATH. If that fails it prints one line saying so
 and the session goes on without issue tracking. Installing tess in the
 environment's setup script is faster, since that is cached between sessions.
 
+The SessionEnd hook carries a 60-second timeout: Claude Code otherwise gives
+it 1.5 seconds, and in a cloud session the sync runs inside it. When the
+repository has an origin, its URL is recorded as TESS_REMOTE under env, for
+GitHub as https://github.com/OWNER/REPO: a cloud session started with
+` + "`claude --cloud`" + ` from a terminal has no git remote, and there the hooks and
+` + "`tess sync`" + ` add origin from it.
+
 Everything else in settings.json is kept. Running it again changes nothing
 unless a file is missing or out of date. Any hook whose command runs
 ` + "`tess hook ...`" + ` counts as tess's, however it is wrapped: one in another
@@ -452,10 +552,17 @@ or tess, so that one tracker speaks.`,
 			if err != nil {
 				return err
 			}
+			remoteURL, err := originURL(cmd.Context())
+			if err != nil {
+				return err
+			}
+			settings := func(root string, remove bool) (fileChange, error) {
+				return settingsChange(root, remove, remoteURL)
+			}
 			// Both files are planned before either is touched, so a
 			// settings file that can't be read stops the run whole.
 			var changes []fileChange
-			for _, plan := range []func(string, bool) (fileChange, error){skillChange, settingsChange} {
+			for _, plan := range []func(string, bool) (fileChange, error){skillChange, settings} {
 				change, err := plan(root, remove)
 				if err != nil {
 					return err

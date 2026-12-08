@@ -27,6 +27,12 @@ type hookInput struct {
 // (sync.md, "Hooks"): a session must not wait on a slow remote.
 var syncDeadline = 10 * time.Second
 
+// endDeadline is how long the session-end hook's in-process sync gets in a
+// cloud session: under the 60 seconds `tess setup claude` asks Claude Code
+// for (endTimeout), so the sync ends on its own terms, with its result
+// recorded, rather than being killed (tess-9ig, 2026-12-08).
+var endDeadline = 50 * time.Second
+
 // detach starts a process that outlives this one. It is a variable so the
 // tests can see what would be started without starting it.
 var detach = startDetached
@@ -194,6 +200,7 @@ func sessionEnd(ctx context.Context) {
 	if err != nil {
 		return
 	}
+	_, _ = adoptRemote(ctx) // a cloud session seeded from a bundle has none
 	if _, err := os.Stat(path); err != nil {
 		return // no database: nothing to sync
 	}
@@ -202,6 +209,8 @@ func sessionEnd(ctx context.Context) {
 		if err != nil {
 			return
 		}
+		ctx, cancel := context.WithTimeout(ctx, endDeadline)
+		defer cancel()
 		_, _ = sync.Run(ctx, sync.Options{DBPath: path, Now: now, Actor: actor(ctx), NoPrompt: true, Restricted: true})
 		return
 	}
@@ -231,6 +240,11 @@ func (a *app) sessionStart(cmd *cobra.Command) {
 	if err != nil {
 		return
 	}
+	// A cloud session seeded from a bundle has no remote; with one added
+	// the sync below builds the database from it as on any fresh clone.
+	// An error here is a fact the sync will report (no_remote), not a
+	// reason for silence.
+	added, _ := adoptRemote(ctx)
 	ran, failed := in.Source != "compact", ""
 	if ran {
 		failed = syncBeforeFacts(ctx, path, now)
@@ -263,5 +277,8 @@ func (a *app) sessionStart(cmd *cobra.Command) {
 		return
 	}
 	fmt.Fprintf(&facts, "Last sync: %s\n", fact)
+	if added != "" {
+		fmt.Fprintf(&facts, "Remote: origin added from %s, %s\n", remoteEnv, added)
+	}
 	a.stdout.Write(facts.Bytes())
 }

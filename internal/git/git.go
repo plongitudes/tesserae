@@ -267,6 +267,12 @@ func (r Repo) Remotes(ctx context.Context) ([]Remote, error) {
 
 // Refs lists this repository's refs under prefix, a ref name ending in a
 // slash: each ref's name and the commit it points at.
+// AddRemote adds a remote; git refuses a name that is taken.
+func (r Repo) AddRemote(ctx context.Context, name, url string) error {
+	_, err := r.run(ctx, nil, "remote", "add", name, url)
+	return err
+}
+
 func (r Repo) Refs(ctx context.Context, prefix string) (map[string]string, error) {
 	out, err := r.run(ctx, nil, "for-each-ref", "--format=%(refname) %(objectname)", "--end-of-options", prefix)
 	if err != nil {

@@ -21,10 +21,14 @@
         "hooks": [
           {
             "type": "command",
-            "command": "command -v tess >/dev/null 2>&1 && tess hook session-end || true"
+            "command": "command -v tess >/dev/null 2>&1 && tess hook session-end || true",
+            "timeout": 60
           }
         ]
       }
     ]
+  },
+  "env": {
+    "TESS_REMOTE": "https://github.com/plongitudes/tesserae"
   }
 }
