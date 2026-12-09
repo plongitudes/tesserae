@@ -1,0 +1,1 @@
+README.md:69, ADR-0019:25 and the research note at :27 say a setup script on the cloud environment is the recommended, cached place to install tess, with the session-start hook as the fallback; no script or snippet is shipped or documented.

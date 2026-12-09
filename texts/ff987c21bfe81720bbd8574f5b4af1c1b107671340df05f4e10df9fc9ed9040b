@@ -1,0 +1,1 @@
+docs/research/2026-11-agent-context-integration.md:138: decide whether claude:SESSION8 or claude:MODEL:SESSION8 is the right actor shape; subagents share the session ID. The code uses claude:SESSION8 with no decision recorded. Open question.

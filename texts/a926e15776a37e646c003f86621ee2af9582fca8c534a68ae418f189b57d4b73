@@ -1,0 +1,1 @@
+ADR-0019 (docs/adr/0019-agent-context-integration.md:21): a plugin may come later as a second install channel for local-only use. docs/research/2026-11-agent-context-integration.md:34,139 adds that it needs a guard against double hooks when both the plugin and setup claude are installed.

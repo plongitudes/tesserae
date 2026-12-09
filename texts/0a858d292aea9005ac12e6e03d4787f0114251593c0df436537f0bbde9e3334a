@@ -1,0 +1,1 @@
+CONTRIBUTING.md:86: a release workflow and a script to prepare one will come with the first tag. Only ci.yml exists under .github/workflows. Releases and tags are the user's.

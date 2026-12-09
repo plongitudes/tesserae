@@ -1,0 +1,1 @@
+docs/research/2026-11-agent-context-integration.md:130,139: tess's skill could be published as a standalone Agent Skill in its repository, installable with gh skill install without the plugin system. Open question.

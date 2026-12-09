@@ -1,0 +1,1 @@
+ADR-0013 (docs/adr/0013-field-level-event-log.md:21) and ADR-0014:10 make comments immutable in v1, with their bodies inline while that holds. Editing or deleting them changes both the event log and the text storage.

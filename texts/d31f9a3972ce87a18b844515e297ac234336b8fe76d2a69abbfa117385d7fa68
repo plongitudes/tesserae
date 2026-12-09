@@ -1,0 +1,1 @@
+ADR-0004 (docs/adr/0004-sync-over-unchecked-out-git-ref.md:14): other cloud agent platforms restrict pushes differently, some only to the agent's own branch. docs/design/sync.md:106 lists sync to a remote without refs/tess/sync write access as not in loop 2. ADR-0024 keys the inbox mode on CLAUDE_CODE_REMOTE alone; a general switch or detection is deferred.

@@ -1,0 +1,1 @@
+docs/design/operations.md:63 puts three operations out of v1: split an issue, merge duplicates, move an issue to another repository. Each needs its own design.

@@ -1,0 +1,1 @@
+docs/design/cli.md:122: real man pages are not v1 because cobra's generator pulls in a new module, which ADR-0020 forbids without an amendment. Adding that dependency is a recorded ADR-0020 amendment decided by a human.

@@ -1,0 +1,1 @@
+docs/history/rewrite-handoff.md:95: Markdown files, for instance an Obsidian vault, as the source of truth with SQLite as a rebuildable index; worth designing the store seam with this in mind, not v1. docs/design/module-map.md:21 and ADR-0007:19 say the second store adapter, if it ever comes, is a Markdown store. Needs its own ADR.

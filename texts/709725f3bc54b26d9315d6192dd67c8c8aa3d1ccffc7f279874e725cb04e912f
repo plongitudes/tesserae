@@ -1,0 +1,1 @@
+ADR-0018 (docs/adr/0018-one-status-command.md:15): coupling actions to transitions, for instance clearing the assignee when work stops, is left for a future hook mechanism.

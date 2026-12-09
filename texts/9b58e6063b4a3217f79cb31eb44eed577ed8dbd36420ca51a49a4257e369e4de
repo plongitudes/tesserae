@@ -1,0 +1,1 @@
+ADR-0001:8 puts compaction out of scope, ADR-0014:8 never deletes old texts, and ADR-0010 keeps retired issues forever, so the database and the snapshot only grow. The handoff's tombstone-TTL question was dissolved by ADR-0010; the growth it worried about was not addressed.

@@ -1,0 +1,1 @@
+docs/design/cli.md:107: cycles is not in v1; link refuses to create a cycle and import reports any it finds, so a command that lists them is deferred.

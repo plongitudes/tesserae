@@ -1,0 +1,1 @@
+ADR-0009 (docs/adr/0009-status-model.md:14) says tess list --status held sorted by hold age surfaces stale holds, and ADR-0013:28 says hold age and review age come from the event log. list has no sort flag and shows no age. Described, not built.

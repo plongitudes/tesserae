@@ -1,0 +1,1 @@
+docs/research/2026-11-agent-context-integration.md:23,52: the skill could carry a dynamic line, such as the output of tess ready -n 5, so the live queue arrives with the skill, and skill-frontmatter hooks could register a sync only in sessions that used tess; the note says this was not verified. SKILL.md has neither. Open question.

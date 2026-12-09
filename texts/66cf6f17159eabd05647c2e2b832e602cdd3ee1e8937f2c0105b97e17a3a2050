@@ -1,0 +1,1 @@
+ADR-0014 (docs/adr/0014-content-addressed-text.md:14): search joins to current texts, and FTS5 can come later. -s is a substring match today.

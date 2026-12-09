@@ -1,0 +1,1 @@
+docs/history/rewrite-handoff.md:62 lists the old tool's timeparsing package as code worth porting. parseDue accepts only a calendar date or RFC 3339 today. Described, not built.

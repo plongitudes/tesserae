@@ -1,0 +1,1 @@
+docs/design/cli.md:105: Windows is where tess writes no aliases. CHANGELOG.md:39: CI builds on Windows but runs no tests. Low priority gap.

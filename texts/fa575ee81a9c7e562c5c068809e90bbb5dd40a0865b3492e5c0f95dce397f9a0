@@ -1,0 +1,1 @@
+ADR-0016 (docs/adr/0016-hierarchy-rules.md:10): no cascade and no --force in v1; an explicit --with-children, logged per child, can come later. retire --cascade exists; done and omit have no cascade.

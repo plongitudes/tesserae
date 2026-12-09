@@ -1,0 +1,1 @@
+ADR-0021 (docs/adr/0021-latest-event-wins.md:24): multi-human use is outside v1; if it comes, the conflict rule gets revisited with its own ADR. docs/requirements.md:7 says small-team use may come later.

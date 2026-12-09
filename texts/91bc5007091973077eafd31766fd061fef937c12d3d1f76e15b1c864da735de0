@@ -1,0 +1,1 @@
+docs/requirements.md:16 and docs/history/rewrite-handoff.md:40 say the data model probably needs an ExternalRef field, unique, holding the issue's identity in a remote tracker. Not in the schema, the snapshot or the CLI. Waits for the bridge mechanism.

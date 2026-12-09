@@ -1,0 +1,1 @@
+ADR-0024 (docs/adr/0024-cloud-inbox-branch.md:29): a CI workflow with an unfiltered on: push runs on an inbox branch, so filter it. This repository's ci.yml is filtered to main, but neither the README nor setup claude tells other repositories. Docs gap.
