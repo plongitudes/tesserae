@@ -158,6 +158,15 @@ func unreachable(remote, stderr string) error {
 	}
 	why := reason(stderr)
 	switch {
+	// Claude Code's cloud git proxy injects a credential only for the
+	// repositories a session was given; a session started from a terminal
+	// for a repository the cloud has not seen gets a 403 with this text
+	// (tess-tls, 2026-12-08). Logging in is not possible there, so the hint
+	// is the proxy's own remedy.
+	case has("access denied by the git proxy"):
+		return &tracker.Error{Code: CodeAuthFailed,
+			Message: fmt.Sprintf("the remote %s did not accept the login: %s", remote, why),
+			Hint:    "this cloud session has no credential for the repository: in Claude's GitHub settings, run Check repository status for it, then start a new session"}
 	case has("authentication failed", "permission denied", "could not read username", "could not read password",
 		"terminal prompts disabled", "host key verification failed", "invalid username or", "access denied"):
 		return &tracker.Error{Code: CodeAuthFailed,

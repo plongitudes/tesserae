@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"bytes"
+	"encoding/json"
 	"os"
 	"reflect"
 	"strings"
@@ -270,8 +272,8 @@ func TestSetupClaudeReplacesAnOutOfDateOrDoubledHook(t *testing.T) {
       {"hooks": [{"type": "command", "command": "tess hook session-start"}, {"type": "command", "command": "echo mine"}]}
     ],
     "Stop": [
-      {"hooks": [{"command": "command -v tess >/dev/null 2>&1 && tess hook stop || true", "type": "command"}]},
-      {"hooks": [{"type": "command", "command": "command -v tess >/dev/null 2>&1 && tess hook stop || true"}]}
+      {"hooks": [{"command": "`+jsonString(stopCommand)+`", "type": "command"}]},
+      {"hooks": [{"type": "command", "command": "`+jsonString(stopCommand)+`"}]}
     ],
     "SessionEnd": [
       {"hooks": [{"type": "command", "command": "command -v tess >/dev/null 2>&1 && tess hook session-end || true"}, {"type": "command", "command": "echo bye"}]}
@@ -315,8 +317,8 @@ func TestSetupClaudeTakesAHookWithItsKeysInAnotherOrderAsCurrent(t *testing.T) {
 	setup(t)
 	reordered := strings.Replace(fileText(t, settingsFile),
 		`"type": "command",
-            "command": "command -v tess >/dev/null 2>&1 && tess hook stop || true"`,
-		`"command": "command -v tess >/dev/null 2>&1 && tess hook stop || true",
+            "command": "`+jsonString(stopCommand)+`"`,
+		`"command": "`+jsonString(stopCommand)+`",
             "type": "command"`, 1)
 	if reordered == fileText(t, settingsFile) {
 		t.Fatalf("the test didn't reorder anything in:\n%s", reordered)
@@ -442,8 +444,21 @@ func TestSetupClaudePlainOutputNamesEachFile(t *testing.T) {
 // install (tess-4v5) and then the guarded hook.
 const startCommand = cloudInstall + "command -v tess >/dev/null 2>&1 && tess hook session-start || true"
 
-// stopCommand is the Stop hook as setup writes it.
-const stopCommand = "command -v tess >/dev/null 2>&1 && tess hook stop || true"
+// stopCommand is the Stop hook as setup writes it: GOPATH/bin on the PATH
+// in a cloud session (tess-tls), then the guarded hook.
+const stopCommand = cloudPath + "command -v tess >/dev/null 2>&1 && tess hook stop || true"
+
+// jsonString is s as it stands inside a settings file's quotes: escaped as
+// the settings writer escapes, which leaves & and > alone.
+func jsonString(s string) string {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(s); err != nil {
+		panic(err)
+	}
+	return strings.Trim(strings.TrimSpace(buf.String()), `"`)
+}
 
 func TestTheSessionStartHookInstallsTessInACloudSessionThatLacksIt(t *testing.T) {
 	// tess-4v5: the install is shell in the hook command, since it runs
@@ -470,6 +485,21 @@ func TestTheSessionStartHookInstallsTessInACloudSessionThatLacksIt(t *testing.T)
 	// going to be there at the end of a turn either.
 	if strings.Contains(stopCommand, "go install") {
 		t.Errorf("Stop command installs tess: %q", stopCommand)
+	}
+}
+
+func TestTheStopHookPutsTheInstalledTessOnItsOwnPath(t *testing.T) {
+	// tess-tls: CLAUDE_ENV_FILE reaches the agent's Bash commands and no
+	// other hook, so the Stop hook adds GOPATH/bin itself, in a cloud
+	// session only, and the install and this prefix name the same directory.
+	if !strings.HasPrefix(stopCommand, `if [ "$CLAUDE_CODE_REMOTE" = true ]; then PATH="$(go env GOPATH)/bin:$PATH"; fi; `) {
+		t.Errorf("Stop command doesn't start by putting GOPATH/bin on a cloud session's PATH: %q", stopCommand)
+	}
+	if !strings.HasSuffix(stopCommand, "command -v tess >/dev/null 2>&1 && tess hook stop || true") {
+		t.Errorf("Stop command doesn't end in the guarded hook: %q", stopCommand)
+	}
+	if strings.Contains(stopCommand, "CLAUDE_ENV_FILE") {
+		t.Errorf("Stop command writes the env file, which no later hook reads: %q", stopCommand)
 	}
 }
 

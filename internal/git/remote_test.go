@@ -244,6 +244,7 @@ func TestUnreachableIsClassifiedFromGitsReason(t *testing.T) {
 		{"git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.", CodeAuthFailed},
 		{"fatal: could not read Username for 'https://github.com': terminal prompts disabled", CodeAuthFailed},
 		{"Host key verification failed.\nfatal: Could not read from remote repository.", CodeAuthFailed},
+		{"remote: access denied by the git proxy: x/y is not in this session's authorized repository set, so the proxy will not inject a credential for it. To fix, add the repository to the session's sources.\nfatal: unable to access 'https://github.com/x/y/': The requested URL returned error: 403", CodeAuthFailed},
 		{"ERROR: Repository not found.\nfatal: Could not read from remote repository.", CodeRemoteNotFound},
 		{"fatal: repository 'https://github.com/x/y.git/' not found", CodeRemoteNotFound},
 		{"fatal: '/tmp/nowhere.git' does not appear to be a git repository\nfatal: Could not read from remote repository.", CodeRemoteNotFound},

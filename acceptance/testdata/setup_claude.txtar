@@ -47,15 +47,17 @@ exec tess setup claude --check
 # A hook that runs `tess hook ...` is tess's however it is wrapped: a variant
 # is replaced by the current form, and the run says so (tess-gdo, 2026-12-01).
 # A SessionEnd hook of tess's, written until 2026-12-08, is taken out and the
-# run says so; another SessionEnd hook stays (tess-tls).
+# run says so; another SessionEnd hook stays (tess-tls). The Stop hook written
+# that day lacked the PATH prefix a cloud session needs and is replaced too.
 exec tess setup claude --json
 json stdout .replaced []
 json stdout .removed []
 cp wrapped.json .claude/settings.json
 ! exec tess setup claude --check
-stderr 'a SessionStart hook that ran tess hook session-start is not as tess writes it'
+stderr 'a SessionStart hook that ran tess hook session-start and a Stop hook that ran tess hook stop is not as tess writes it'
 exec tess setup claude
 stdout '^replaced a SessionStart hook that ran tess hook session-start$'
+stdout '^replaced a Stop hook that ran tess hook stop$'
 stdout '^removed a SessionEnd hook that ran tess hook session-end$'
 ! grep 'tee' .claude/settings.json
 ! grep 'session-end' .claude/settings.json

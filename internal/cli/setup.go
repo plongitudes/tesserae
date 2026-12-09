@@ -44,6 +44,7 @@ type agentHook struct {
 	matcher  string // which sessions it runs for; none means all
 	run      string // the tess command; also how tess knows the hook is its own
 	installs bool   // in a cloud session without tess, install it first
+	pathed   bool   // in a cloud session, put GOPATH/bin on its PATH first
 }
 
 // The two hooks. Stop, which runs when the agent finishes a turn, is the
@@ -53,7 +54,7 @@ type agentHook struct {
 // in retiredHooks so that setup removes it from settings it wrote before.
 var agentHooks = []agentHook{
 	{event: "SessionStart", matcher: "startup|resume|compact", run: "tess hook session-start", installs: true},
-	{event: "Stop", run: "tess hook stop"},
+	{event: "Stop", run: "tess hook stop", pathed: true},
 }
 
 // retiredHooks are hooks tess wrote once and no longer does. Setup takes
@@ -100,6 +101,15 @@ const cloudInstall = `if [ "$CLAUDE_CODE_REMOTE" = true ] && ! command -v tess >
 	`[ -n "$CLAUDE_ENV_FILE" ] && echo "export PATH=\"$(go env GOPATH)/bin:\$PATH\"" >>"$CLAUDE_ENV_FILE"; ` +
 	`else echo "tess is not installed: go install failed, so issues are not tracked this session."; fi; fi; `
 
+// cloudPath puts the tess that cloudInstall installed on a later hook's PATH
+// (tess-tls, 2026-12-08). CLAUDE_ENV_FILE reaches only the Bash commands the
+// agent runs, never another hook event (Claude Code's hooks reference), so a
+// Stop hook written as the guarded command alone ran with the image's PATH,
+// found no tess, and the guard kept it quiet: two real cloud sessions pushed
+// nothing from the hook while the same command typed into Bash pushed at
+// once. Cloud only, so a laptop's PATH is left as it is.
+const cloudPath = `if [ "$CLAUDE_CODE_REMOTE" = true ]; then PATH="$(go env GOPATH)/bin:$PATH"; fi; `
+
 // group is the hook as it stands in the settings. The command is wrapped so
 // that a machine without tess starts and ends its sessions quietly.
 func (h agentHook) group() *jsonObject {
@@ -108,6 +118,9 @@ func (h agentHook) group() *jsonObject {
 	command := "command -v tess >/dev/null 2>&1 && " + h.run + " || true"
 	if h.installs {
 		command = cloudInstall + command
+	}
+	if h.pathed {
+		command = cloudPath + command
 	}
 	hook.set("command", command)
 	group := newJSONObject()
