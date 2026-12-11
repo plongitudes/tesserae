@@ -138,7 +138,9 @@ fi
 # the queue (display order: priority, then creation), done ones the record.
 open_items() { tess list --parent "$epic" -n 0 --json | jq 'length'; }
 next_item() { tess list --parent "$epic" --status ready -n 1 --json | jq -r '.[0].id // empty'; }
-statuses() { tess list --all -n 0 --json | jq -c 'map({id, status}) | sort_by(.id)'; }
+# Stored status only: list reports the derived one, and finishing an issue
+# turns its dependants from waiting to ready, which is not the iteration's doing.
+statuses() { tess list --all -n 0 --json | jq -c 'map({id, status: (if .status == "waiting" then "ready" else .status end)}) | sort_by(.id)'; }
 finished() { (cd "$wt" && "$here/check.sh" --strict >/dev/null 2>&1); }
 
 for ((i = 1; i <= max; i++)); do
@@ -161,10 +163,8 @@ for ((i = 1; i <= max; i++)); do
   statuses_before=$(statuses)
   log="$state/logs/$(date +%Y%m%d-%H%M%S)-$i.jsonl"
 
-  # The log is the record, not claude's exit status: the first loop-3 run ended
-  # silently here after a finished iteration, with no stop line, which is what
-  # set -e does to a failing pipeline. Report the statuses and let the result
-  # check below decide.
+  # The log is the record, not claude's exit status: a failing pipeline is
+  # reported, and the result check below decides.
   claude_run "$(cat "$here/prompt.md")
 
 $item" | tee "$log" | jq --unbuffered -rj "$stream_text" \
