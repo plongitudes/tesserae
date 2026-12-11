@@ -73,7 +73,7 @@ stderr '"hint"'
 # Plain errors start with "error:" and never use the omit symbol.
 ! exec tess show t-zzzzzzzz
 stderr '^error: '
-! stderr '✗'
+! stderr '[✗×]'
 
 # Unknown commands and flags.
 ! exec tess frobnicate --json

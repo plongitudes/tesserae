@@ -1,6 +1,6 @@
 # Acceptance suite
 
-The behavioural contract for loop 1 and, from the section "Loop 2" on, loop 2 ([build plan](../docs/design/build-plan.md)). Every script in `testdata/` must pass. **This directory is locked: the build loop must never edit, delete, or skip anything under `acceptance/`.** If a script looks wrong, stop and ask a human. The loop may write as many tests of its own as it likes elsewhere.
+The behavioural contract for loop 1, from the section "Loop 2" on loop 2, and from the section "Loop 3" on loop 3 ([build plan](../docs/design/build-plan.md)). Every script in `testdata/` must pass. **This directory is locked: the build loop must never edit, delete, or skip anything under `acceptance/`.** If a script looks wrong, stop and ask a human. The loop may write as many tests of its own as it likes elsewhere.
 
 Run with `go test ./acceptance/...`: the scripts in `testdata/`, and the loop-2 simulator in `sim/`.
 
@@ -12,7 +12,7 @@ Where this file and the design docs disagree, the design docs win and this suite
 - **Clock seam (suite decision).** If `TESS_NOW` is set (RFC 3339, UTC), it's the current time for every timestamp the process writes. The harness sets it to `2026-01-01T00:00:00Z`; scripts change it with `env TESS_NOW=...` when order matters.
 - **Actor.** `changed_by` and `created_by` come from `TESS_ACTOR` if set and non-empty; else `claude:<first 8 characters of CLAUDE_CODE_SESSION_ID>` if `CLAUDECODE=1`; else git's `user.name` ([ADR-0019](../docs/adr/0019-agent-context-integration.md)). The harness sets `user.name` to `tester` and clears the other variables. Two events and one kind of comment are written by no person: the removal of a link the merge dropped for a cycle and the restore of a parent it found a live child under have `changed_by` `tess:merge` ([ADR-0022](../docs/adr/0022-merge-repairs-structure.md), amended 2026-12-03 and 2026-12-04), and every resolution leaves a comment whose `author` is `tess:merge` ([ADR-0021](../docs/adr/0021-latest-event-wins.md), amended 2026-12-04).
 - **Exit status.** 0 on success, 1 on any error.
-- **Non-TTY.** Scripts never run on a terminal, so lists are flat by default and there's no colour. Status symbols are still printed; only colour depends on a TTY. A flat line is `<symbol> <id> <title>` (suite decision).
+- **Non-TTY.** Scripts never run on a terminal, so lists are flat by default and there's no colour. Status symbols are still printed; only colour depends on a TTY. A flat line was `<symbol> <id> <title>` until loop 3; from loop 3 it is the medium row of the section "Loop 3" (suite decision).
 - **stderr with `--json`** carries only the error object, if any. Factual notes are suppressed.
 
 ## JSON contract (suite decision)
@@ -230,3 +230,42 @@ func Run(ctx context.Context, o Options) (*Result, error)          // the whole 
 `Resolution.Kept`/`Dropped` hold the JSON values (`string`, `float64`, `nil`). `Files()` must give byte-identical output for equal snapshots, whatever copy produced them. The simulator drives copies through `tracker.Init`, `tracker.Open` and the `Tracker` interface, one shared clock that advances one second per call so no two events share a time, and one actor name per copy. What it checks after every run, with every copy synced twice at the end: all copies' `Files()` are identical; every event and comment any copy made is in every copy, every event by `tess:merge` matches a `cycle` or `orphan` resolution some sync reported, and the comments by `tess:merge` are on exactly the issues resolutions were about; every unit of every issue holds the value of its latest event anywhere, the merge's removal events included, except a unit a resolution with reason `retired` named; and the hierarchy rules hold on the result. A run in which two copies' new issues collide on an ID is expected to fail with `conflict` and is counted, not failed.
 
 `TESS_SIM_RUNS` sets how many random runs (default 25; `-short` runs 5). A failure prints the seed and the operation log; `TESS_SIM_SEED` replays one seed.
+
+## Loop 3: display
+
+The contract for [display.md](../docs/design/display.md). Scripts: `display.txtar` (the forms, the symbols, `--color`, the config file), and changes to `list.txtar` (two symbols), `cli.txtar` (no symbol in an error) and `doctor.txtar` (a ninth check). Nothing here can see a terminal, so what a terminal adds (colour by default, truncation to the width, bold headings) is tested by the loop's own unit tests at the rendering seam, not by scripts.
+
+### What the binary must provide
+
+- **`--color WHEN`**, a global flag on every command, `WHEN` one of `auto`, `never`, `always`; anything else is `invalid_argument`. `auto` (the default) styles only when stdout is a terminal and `NO_COLOR` is unset or empty; a non-empty `CLICOLOR_FORCE` makes it `always`. `always` writes escape sequences even to a pipe, which is how the scripts see styling at all: they look for `ESC [`. `never`, and `NO_COLOR` under `auto`, write no escape sequence of any kind, bold and faint included. `--json` output never carries an escape sequence whatever the flag says.
+- **The user config file**, read from `$XDG_CONFIG_HOME/tess/config.json`, else `~/.config/tess/config.json` (`%AppData%\tess\config.json` on Windows). The harness clears `XDG_CONFIG_HOME` and `CLICOLOR_FORCE` as it clears `NO_COLOR`, and gives every script its own `HOME`, so no developer's file leaks in; `display.txtar` points `XDG_CONFIG_HOME` into its work directory. Shape: `{"display": {"color": "auto|never|always", "symbols": "unicode|ascii|nerd-font"}}`. Unknown keys are ignored. Precedence for `color`: the flag, then the environment, then the file, then `auto`. A file that is not valid JSON, or holds a value outside the sets above, counts as absent for every command (the defaults apply, nothing is printed) and is reported by `doctor`.
+- **Symbols.** The `unicode` set is the default: `○` ready, `◷` waiting, `◐` in-progress, `≈` pending-review, `⊝` held, `✓` done, `×` omit. The `ascii` set: `o`, `w`, `>`, `~`, `=`, `x`, `-` in the same order. The `nerd-font` set is chosen in the build and not tested here beyond being accepted. Errors still print `error:` and never a status symbol.
+- **`doctor`** gains a ninth check, `config`, after `other_trackers`: `ok` with the file's path as the detail when it was read; `info` with `no file at <path>` when there is none; `warn` with the path and what was wrong (the JSON error, or the key and the bad value) and a `fix:` line when it could not be used. The exit status rule is unchanged.
+
+### The medium row (suite decision)
+
+Every issue line in `list` and `ready`, flat or under a tree header, is the medium row: the symbol, the ID, `P<n>`, the type word, the title, and the labels when the issue has any, joined by a comma and a space. Columns are separated by two or more spaces: the ID, priority and type columns are padded to the widest value in the list, and the title is padded only when a labels column follows it on that line. No line ends in whitespace. Type words are `task`, `bug`, `feat`, `epic`, `chore`. Off a terminal nothing is truncated. A tree header (an ancestor that is context, not a result) keeps the short shape `<symbol> <id> <title>`.
+
+```
+○ t-7kq  P1  task   Add token refresh    auth, ui
+○ t-m2x  P2  bug    Rotate signing keys
+◷ t-abc  P1  epic   Auth overhaul
+```
+
+### The long form (suite decision)
+
+`show ID` prints a headline, the title, the fields that have a value, and then the sections. The headline is `<symbol> <id>  P<n>  <type>`, with two spaces between parts, and `  held: <reason>` appended when the issue is held with a reason. The title follows on its own line, then a blank line. Fields come one per line as `<key>` padded to the widest key present plus two spaces, then the value; only fields with a value appear, in this order: `parent`, `assignee`, `labels`, `due`, `blocked by`, `blocks`, `children`, `related`, `discovered from`, `created`, `updated`. An issue reference is the short form `<symbol> <id>`; lists of them are joined by a comma and a space, in display order. `created` is `<time> by <actor>`. There is no `status`, `type` or `priority` field: the headline carries them. Then, each preceded by a blank line and introduced by a heading on its own line with no colon, the texts that are set, `Description`, `Design`, `Acceptance`, `Notes`, their lines indented two spaces; `Comments`, as before but under this heading; and `Tree`, the children as medium rows indented two spaces, when there are children. `--history`, `--field` and several IDs behave as before.
+
+```
+⊝ t-7kq  P1  task  held: waiting on legal
+Add token refresh
+
+parent    ◷ t-abc
+assignee  alice
+labels    auth, ui
+created   2026-01-01T00:00:02Z by tester
+updated   2026-01-01T00:00:09Z
+
+Description
+  Body text
+```

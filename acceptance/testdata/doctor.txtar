@@ -22,7 +22,7 @@ stdout 'fix: tess init'
 # A fresh database: everything ok or info, exit 0.
 exec tess init --prefix t
 exec tess doctor --json
-json stdout .[*].check '["git","repository","database","prefix","remote","sync","hooks","other_trackers"]'
+json stdout .[*].check '["git","repository","database","prefix","remote","sync","hooks","other_trackers","config"]'
 json stdout .[0].level ok
 json stdout .[1].level ok
 json stdout .[2].level ok
@@ -33,6 +33,7 @@ json stdout .[5].level info
 json stdout .[6].level info
 json stdout .[7].level ok
 json stdout .[7].fix null
+json stdout .[8].level info
 exec tess doctor
 stdout '^ok +git'
 stdout '^ok +database'

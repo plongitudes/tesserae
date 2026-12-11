@@ -1,0 +1,162 @@
+# Display (loop 3): the medium row, the long form, the symbols, --color, the config file.
+
+exec git init -q .
+exec tess init --prefix t
+env XDG_CONFIG_HOME=$WORK/xdg
+env TESS_NOW=2026-01-01T00:00:01Z
+capture EPIC -- tess create 'Auth overhaul' -t epic -p 1 --json
+env TESS_NOW=2026-01-01T00:00:02Z
+capture R1 -- tess create 'Add token refresh' --parent $EPIC -p 1 -l auth -l ui -a alice --json
+env TESS_NOW=2026-01-01T00:00:03Z
+capture R2 -- tess create 'Rotate signing keys' --parent $EPIC -p 2 -t bug --json
+env TESS_NOW=2026-01-01T00:00:04Z
+capture TOP -- tess create 'Fix README typo' -p 0 -t chore --json
+exec tess link $R2 blocks $TOP --json
+
+# The medium row: symbol, ID, priority, type, title, then labels when there are any.
+# Columns are two or more spaces apart and aligned over the list; no trailing whitespace.
+exec tess list
+stdout '^○ '$R1'  +P1  +task  +Add token refresh  +auth, ui$'
+stdout '^○ '$R2'  +P2  +bug  +Rotate signing keys$'
+stdout '^◷ '$TOP'  +P0  +chore  +Fix README typo$'
+stdout '^◷ '$EPIC'  +P1  +epic  +Auth overhaul$'
+! stdout ' $'
+
+# A tree header is context, not a result: the short shape with the title.
+exec tess ready --tree
+stdout '^◷ '$EPIC' Auth overhaul$'
+stdout '^  ○ '$R1'  +P1  +task  +Add token refresh  +auth, ui$'
+
+# The long form: headline, title, blank line, only the fields with a value.
+exec tess show $R1
+stdout '^○ '$R1'  P1  task$'
+stdout '^Add token refresh$'
+stdout '^parent +◷ '$EPIC'$'
+stdout '^assignee +alice$'
+stdout '^labels +auth, ui$'
+stdout '^created +2026-01-01T00:00:02Z by tester$'
+stdout '^updated +2026-01-01T00:00:02Z$'
+! stdout '^due'
+! stdout '^blocked by'
+! stdout '^status'
+! stdout '^priority'
+! stdout 'none'
+! stdout ' $'
+
+# Blockers and dependants as short references; a held reason in the headline.
+exec tess show $TOP
+stdout '^◷ '$TOP'  P0  chore$'
+stdout '^blocked by +○ '$R2'$'
+exec tess show $R2
+stdout '^blocks +◷ '$TOP'$'
+exec tess status $R1 held -r 'waiting on legal' --json
+exec tess show $R1
+stdout '^⊝ '$R1'  P1  task  held: waiting on legal$'
+
+# Texts are sections with a heading and no colon; children are a Tree of medium rows.
+exec tess update $R1 -d 'Body text' --notes 'A note' --json
+exec tess show $R1
+stdout '^Description$'
+stdout '^  Body text$'
+stdout '^Notes$'
+stdout '^  A note$'
+! stdout 'Description:'
+exec tess show $EPIC
+stdout '^children +⊝ '$R1', ○ '$R2'$'
+stdout '^Tree$'
+stdout '^  ⊝ '$R1'  +P1  +task  +Add token refresh  +auth, ui$'
+stdout '^  ○ '$R2'  +P2  +bug  +Rotate signing keys$'
+
+# The symbol set.
+exec tess status $R2 in-progress --json
+exec tess status $R1 pending-review --json
+exec tess list
+stdout '^◐ '$R2
+stdout '^≈ '$R1
+exec tess status $R1 done --json
+exec tess status $R2 omit --json
+exec tess list --all
+stdout '^✓ '$R1
+stdout '^× '$R2
+
+# --color: off a terminal nothing is styled unless asked; always styles even a pipe; never strips everything.
+exec tess list
+! stdout '\x1b'
+exec tess list --color=always
+stdout '\x1b\['
+exec tess list --color=never
+! stdout '\x1b'
+exec tess list --color=always --json
+! stdout '\x1b'
+exec tess show $TOP --color=always
+stdout '\x1b\['
+! exec tess list --color=sometimes
+stderr '^error: '
+! exec tess list --color=sometimes --json
+json stderr .error.code invalid_argument
+
+# The environment: CLICOLOR_FORCE forces, NO_COLOR forbids, the flag beats both.
+env CLICOLOR_FORCE=1
+exec tess list
+stdout '\x1b\['
+exec tess list --color=never
+! stdout '\x1b'
+env CLICOLOR_FORCE=
+env NO_COLOR=1
+exec tess list
+! stdout '\x1b'
+exec tess list --color=always
+stdout '\x1b\['
+env NO_COLOR=
+
+# The config file: colour and the symbol set; the flag and the environment beat it.
+mkdir $WORK/xdg/tess
+cp config.json $WORK/xdg/tess/config.json
+exec tess list
+stdout '\x1b\['
+exec tess list --color=never
+stdout '^w '$TOP'  +P0  +chore  +Fix README typo$'
+stdout '^w '$EPIC
+! stdout '\x1b'
+exec tess list --all --color=never
+stdout '^x '$R1
+stdout '^- '$R2
+env NO_COLOR=1
+exec tess list
+! stdout '\x1b'
+env NO_COLOR=
+exec tess doctor --json
+json stdout .[8].check config
+json stdout .[8].level ok
+exec tess doctor
+stdout '^ok +config +.*config\.json$'
+
+# A file that cannot be used counts as absent, and doctor says why.
+cp bad.json $WORK/xdg/tess/config.json
+exec tess list
+! stdout '\x1b'
+stdout '^○ '
+exec tess doctor --json
+json stdout .[8].level warn
+exec tess doctor
+stdout '^warn +config'
+stdout 'fix:'
+cp badvalue.json $WORK/xdg/tess/config.json
+exec tess list
+stdout '^○ '
+exec tess doctor --json
+json stdout .[8].level warn
+
+# No file at all is a fact, not a problem.
+rm $WORK/xdg/tess/config.json
+exec tess doctor --json
+json stdout .[8].level info
+exec tess doctor
+stdout '^info +config +no file at .*config\.json$'
+
+-- config.json --
+{"display": {"color": "always", "symbols": "ascii"}}
+-- bad.json --
+{"display": {"color": "always",}
+-- badvalue.json --
+{"display": {"symbols": "emoji"}}

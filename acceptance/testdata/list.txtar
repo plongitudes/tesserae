@@ -78,13 +78,13 @@ stdout 'Auth overhaul'
 stdout '^\s+○ '$R1
 stdout '^○ '$TOP
 
-# Status symbols.
+# Status symbols (loop 3 set).
 exec tess list --all
-stdout '^⊖ '$EPIC
+stdout '^◷ '$EPIC
 stdout '^◐ '$R2
 stdout '^✓ '$OLD
 exec tess status $TOP pending-review --json
 exec tess status $R1 held -r 'x' --json
 exec tess list
 stdout '^≈ '$TOP
-stdout '^❄ '$R1
+stdout '^⊝ '$R1
