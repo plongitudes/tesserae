@@ -106,3 +106,25 @@ Two copies changed the same field of the same issue since the LKG. Changes to di
 **Bridge**:
 A connection that maps issues to and from a remote tracker (GitHub, Jira, and so on). Remote trackers are never the store.
 _Avoid_: backend, plugin, integration
+
+### Presentation
+
+**Workable**:
+An issue someone can act on now: ready or in progress. Everything else (waiting, held, pending review, done, omitted) is not workable, whatever its priority.
+_Avoid_: available, actionable, open
+
+**Form**:
+How much of an issue a display shows: short (its symbol and ID), medium (one line), or long (everything). A command chooses the form for each place an issue appears; the reader does not.
+_Avoid_: mode, verbosity, level
+
+**Role**:
+What a piece of displayed text means (a status, a priority, a heading, a label), named independently of how it looks. Styling is applied to roles, never to text directly.
+_Avoid_: style, class, tag
+
+**Theme**:
+The mapping from roles to how they look: a colour for each role and a glyph for each status. tess ships one; the terminal's own palette supplies the colours.
+_Avoid_: skin, colour scheme, palette (that's the terminal's)
+
+**Symbol set**:
+The glyphs a theme uses for the statuses: Unicode, ASCII, or Nerd Font.
+_Avoid_: icon set, icons

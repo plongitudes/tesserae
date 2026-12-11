@@ -108,15 +108,7 @@ Not in v1: `stats`, `export`, `quickstart`/`prime` (agent context integration), 
 
 ## Output
 
-- Human output by default: single-width Unicode status symbols, always; semantic colour only when stdout is a TTY. No emoji (double-width, colour, inconsistent across terminals).
-
-  ```
-  ○ ready          ◐ in-progress     ✓ done
-  ⊖ waiting        ≈ pending-review  ✗ omit
-  ❄ held
-  ```
-
-  `⊖` is the no-entry road sign; `≈` is "approximately right, not yet confirmed"; `✓`/`✗` are a matched pair. Errors print `error:`, never `✗`, so an omitted issue can't be mistaken for a failure. `⚠` is reserved for warnings.
+- Human output by default: a status symbol on every issue, always; colour only when it is wanted (`--color=auto|never|always`, default auto: stdout is a terminal and `NO_COLOR` is unset). No emoji: no glyph tess prints has the Unicode Emoji property. The forms an issue takes, the symbols, the roles and the one theme are in [display.md](display.md) (2026-12-10, tess-xza); the symbols there replace the first set (⊖ ❄ ✗ were emoji-capable or missing from common terminal fonts). Errors print `error:`, never a symbol, so an omitted issue can't be mistaken for a failure.
 - `--json` (`-j`) on every command. Issues are objects with snake_case fields; lists are arrays; mutating commands return the affected issue(s), and `status`/`retire` return `{"updated": [...], "newly_unblocked": [...]}`. `status` is the displayed status (incl. derived `waiting`/`ready`), plus a `blocked` boolean. Exact shapes: [acceptance/README.md](../../acceptance/README.md).
 - Every `--help` has examples. Short factual notes may go to stderr when true (e.g. unsynced changes), never on every command.
 - Help follows man-page conventions (POSIX utility argument syntax, man-pages(7)), in plain text (added 2026-11-17). The `Usage:` line is a full synopsis: `[ ]` optional, `...` repeatable, `|` alternatives, every flag that takes a value shown with its placeholder, no `[flags]`. A command with two forms gets two synopsis lines. Placeholders are CAPS words named for the value, not the type: `TITLE`, `ID`, `TYPE`, `N` (a count or priority), `LABEL`, `NAME` (a person), `TEXT` (a long text; `-` for stdin stays in the description), `DATE`, `REASON`, `STATUS`, `FIELD`, `PATH`. The flags table uses the same placeholders (`-l, --label LABEL`) and never a Go type name (`string`, `stringArray`, `int`). The `usage:` line of a command-line error is the synopsis. Real `man` pages are not v1 (cobra's generator pulls in a new module, ADR-0020).
@@ -133,7 +125,7 @@ Not in v1: `stats`, `export`, `quickstart`/`prime` (agent context integration), 
 - `tess ready` on a TTY with no results prints `no ready issues` and a hint on stderr; when piped it prints nothing, so pipelines stay clean.
 - `tess sync` prints one `resolved ...` or `dropped ...` line per conflict it settled, then one summary line (`fetched 12 issues, pushed 3, resolved 1`, or `up to date`). `tess doctor` prints one line per check at one of four levels, `ok`, `info`, `warn`, `fail`, with a `fix:` line under a warn or fail; `info` is a fact that is not a problem (no remote, never synced). Exit 1 only on a `fail`. Shapes and codes: [sync.md](sync.md), [acceptance/README.md](../../acceptance/README.md).
 - Partial IDs are accepted everywhere an ID is.
-- Lists (`ready`, `list`) are hierarchical by default on a TTY: each issue appears under its ancestors, which show as dimmed section headers (context, not results), children indented. `--flat` gives one line per issue with no headers, and is the default when stdout isn't a TTY, so `grep`/`awk` pipelines just work; `--tree` forces the hierarchy. `-n` counts results, not headers. Results sort by priority within each group; groups sort by their best result.
+- Lists (`ready`, `list`) are hierarchical by default on a TTY: each issue appears under its ancestors, which show as dimmed section headers (context, not results), children indented. Each row is the medium form of [display.md](display.md); off a TTY nothing is truncated. `--flat` gives one line per issue with no headers, and is the default when stdout isn't a TTY, so `grep`/`awk` pipelines just work; `--tree` forces the hierarchy. `-n` counts results, not headers. Results sort by priority within each group; groups sort by their best result.
 - `--json` is always a flat array; each issue carries `parent` (and `ancestors`), and nesting is left to the consumer.
 
 ## Decisions folded in (accepted 2026-11-04)
