@@ -1,0 +1,166 @@
+package display
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// A Config is what the user config file says about display (display.md,
+// "User config"). A field is empty when the file does not set it, so the
+// caller's own default applies; Color goes to Resolve as fromConfig.
+type Config struct {
+	Color   Mode // display.color
+	Symbols Set  // display.symbols
+}
+
+// ConfigPath is where the user config file is, or would be:
+// $XDG_CONFIG_HOME/tess/config.json, else %AppData%\tess\config.json on
+// Windows, else ~/.config/tess/config.json. It is gh's rule, which is why
+// macOS gets ~/.config and not ~/Library/Application Support: the people
+// who edit this file by hand look where their other tools' files are.
+// os.UserConfigDir was ruled out for that reason, and because it ignores
+// XDG_CONFIG_HOME on macOS and Windows.
+//
+// goos is runtime.GOOS and env is os.Getenv, passed in so a test can be any
+// platform. ok is false when there is no home directory to look in.
+func ConfigPath(goos string, env func(string) string) (path string, ok bool) {
+	const dir, file = "tess", "config.json"
+	if xdg := env("XDG_CONFIG_HOME"); xdg != "" {
+		return filepath.Join(xdg, dir, file), true
+	}
+	home := env("HOME")
+	if goos == "windows" {
+		if appData := env("AppData"); appData != "" {
+			return filepath.Join(appData, dir, file), true
+		}
+		home = env("USERPROFILE")
+	}
+	if home == "" {
+		return "", false
+	}
+	return filepath.Join(home, ".config", dir, file), true
+}
+
+// LoadConfig reads the user config file at path. Its error never fails a
+// command: a file that cannot be used counts as absent, so the Config
+// returned with an error is always the zero value, and one bad value sets
+// the good ones beside it aside too (acceptance/README.md, "Loop 3"). The
+// error is for `tess doctor` to show: fs.ErrNotExist when there is no file;
+// ErrConfigInvalid, saying the line of a JSON error or the key and the bad
+// value, when the file was read and cannot be used; and the system's error
+// when it could not be read at all. Unknown keys are ignored, so a newer
+// tess's file still loads.
+func LoadConfig(path string) (Config, error) {
+	text, err := os.ReadFile(path)
+	if err != nil {
+		var pathErr *os.PathError
+		if errors.As(err, &pathErr) && !errors.Is(err, os.ErrNotExist) {
+			// The caller has the path and says it; "read PATH: " twice is noise.
+			return Config{}, pathErr.Err
+		}
+		return Config{}, err
+	}
+
+	var file map[string]json.RawMessage
+	if err := json.Unmarshal(text, &file); err != nil || file == nil {
+		var syntax *json.SyntaxError
+		if errors.As(err, &syntax) {
+			return Config{}, invalidf("line %d: %s", lineAt(text, syntax.Offset), syntax.Error())
+		}
+		return Config{}, invalidf("the file is not a JSON object")
+	}
+	raw, ok := file["display"]
+	if !ok {
+		return Config{}, nil
+	}
+	var section map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &section); err != nil || section == nil {
+		return Config{}, invalidf("display is %s, not an object", shown(raw))
+	}
+
+	var cfg Config
+	if raw, ok := section["color"]; ok {
+		mode, ok := ParseMode(stringIn(raw))
+		if !ok {
+			return Config{}, badValue("display.color", raw, ModeAuto, ModeNever, ModeAlways)
+		}
+		cfg.Color = mode
+	}
+	if raw, ok := section["symbols"]; ok {
+		set, ok := ParseSet(stringIn(raw))
+		if !ok {
+			return Config{}, badValue("display.symbols", raw, Sets...)
+		}
+		cfg.Symbols = set
+	}
+	return cfg, nil
+}
+
+// ErrConfigInvalid is what errors.Is finds in LoadConfig's error when the
+// file was read and what it holds cannot be used.
+var ErrConfigInvalid = errors.New("the config file is not valid")
+
+// invalidConfig is such an error. Its text is the problem alone: the caller
+// knows the path and says it once.
+type invalidConfig string
+
+func (e invalidConfig) Error() string        { return string(e) }
+func (e invalidConfig) Is(target error) bool { return target == ErrConfigInvalid }
+
+func invalidf(format string, args ...any) error {
+	return invalidConfig(fmt.Sprintf(format, args...))
+}
+
+// stringIn is the string a JSON value is, and "" for any other kind of
+// value, which is in neither set of allowed values.
+func stringIn(raw json.RawMessage) string {
+	var s *string
+	if json.Unmarshal(raw, &s) != nil || s == nil {
+		return ""
+	}
+	return *s
+}
+
+// badValue is the error for a key whose value is outside its set.
+func badValue[T ~string](key string, raw json.RawMessage, allowed ...T) error {
+	names := make([]string, len(allowed))
+	for i, a := range allowed {
+		names[i] = string(a)
+	}
+	return invalidf("%s is %s, not one of %s", key, shown(raw), strings.Join(names, ", "))
+}
+
+// shown is a JSON value as an error message quotes it: on one line, and cut
+// short when it is long, since a whole nested object says no more than its
+// first few characters.
+func shown(raw json.RawMessage) string {
+	const most = 40
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, raw); err != nil {
+		return string(raw)
+	}
+	if r := []rune(compact.String()); len(r) > most {
+		return string(r[:most]) + "..."
+	}
+	return compact.String()
+}
+
+// lineAt is the 1-based line of the byte a JSON syntax error stopped at.
+// offset counts the bytes read, the offending one included. When the input
+// simply ended, the line is the last one with anything on it, not the empty
+// one after the final newline.
+func lineAt(text []byte, offset int64) int {
+	end := int(offset) - 1
+	if content := len(bytes.TrimRight(text, " \t\r\n")); end >= content {
+		end = content - 1
+	}
+	if end < 0 {
+		return 1
+	}
+	return 1 + bytes.Count(text[:end], []byte("\n"))
+}

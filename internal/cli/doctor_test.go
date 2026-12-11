@@ -105,7 +105,7 @@ func onlyGitOnPath(t *testing.T) {
 	t.Setenv("PATH", bin)
 }
 
-var allChecks = []string{"git", "repository", "database", "prefix", "remote", "sync", "hooks", "other_trackers"}
+var allChecks = []string{"git", "repository", "database", "prefix", "remote", "sync", "hooks", "other_trackers", "config"}
 
 func TestDoctorOutsideARepositoryStopsAtTheRepositoryCheck(t *testing.T) {
 	inDir(t, isolate(t), "anywhere")
@@ -127,7 +127,7 @@ func TestDoctorWithoutADatabaseFailsWithTheFix(t *testing.T) {
 		t.Errorf("fix is %v, want tess init", c.Fix)
 	}
 	// What needs the database is skipped; the rest is still checked.
-	if got := strings.Join(names, " "); got != "git repository database remote hooks other_trackers" {
+	if got := strings.Join(names, " "); got != "git repository database remote hooks other_trackers config" {
 		t.Errorf("checks are %q", got)
 	}
 	if exists(filepath.Join(".git", databaseName)) {
@@ -166,6 +166,7 @@ func TestDoctorOnAFreshDatabaseIsOkOrInfo(t *testing.T) {
 	}
 	wantLevel(t, checks, "hooks", "info")
 	wantLevel(t, checks, "other_trackers", "ok")
+	wantLevel(t, checks, "config", "info")
 }
 
 func TestDoctorPlainOutputIsAlignedAsTheContractShows(t *testing.T) {
@@ -185,6 +186,7 @@ func TestDoctorPlainOutputIsAlignedAsTheContractShows(t *testing.T) {
 		`^info  sync          never synced$`,
 		`^info  hooks         not set up; tess setup claude installs them$`,
 		`^ok    other_trackers  none found$`,
+		`^info  config        no file at /.*config\.json$`,
 	}
 	if len(lines) != len(want) {
 		t.Fatalf("%d lines, want %d:\n%s", len(lines), len(want), r.stdout)
@@ -494,5 +496,104 @@ func TestDoctorRepositoryNamesASha256Repository(t *testing.T) {
 	c := wantLevel(t, checks, "repository", "ok")
 	if !strings.Contains(c.Detail, dir) || !strings.HasSuffix(c.Detail, ", sha256 objects") {
 		t.Errorf("repository detail is %q, want the path and the object format", c.Detail)
+	}
+}
+
+// userConfig points XDG_CONFIG_HOME at a fresh directory, writes text as
+// the user config file there, and returns the file's path. An empty text
+// writes no file.
+func userConfig(t *testing.T, text string) string {
+	t.Helper()
+	xdg := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", xdg)
+	path := filepath.Join(xdg, "tess", "config.json")
+	if text == "" {
+		return path
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestDoctorConfigIsInfoAndNamesThePathWhenThereIsNoFile(t *testing.T) {
+	inInitialisedRepo(t)
+	checks, _ := doctor(t, 0)
+	want := "no file at " + filepath.Join(os.Getenv("HOME"), ".config", "tess", "config.json")
+	if c := wantLevel(t, checks, "config", "info"); c.Detail != want {
+		t.Errorf("config detail is %q, want %q", c.Detail, want)
+	}
+
+	path := userConfig(t, "")
+	checks, _ = doctor(t, 0)
+	if c := wantLevel(t, checks, "config", "info"); c.Detail != "no file at "+path {
+		t.Errorf("config detail is %q, want the path under XDG_CONFIG_HOME", c.Detail)
+	}
+}
+
+func TestDoctorConfigIsOkWithThePathWhenTheFileWasRead(t *testing.T) {
+	inInitialisedRepo(t)
+	path := userConfig(t, `{"display": {"color": "always", "symbols": "ascii"}, "later": 1}`)
+	checks, _ := doctor(t, 0)
+	if c := wantLevel(t, checks, "config", "ok"); c.Detail != path {
+		t.Errorf("config detail is %q, want %q", c.Detail, path)
+	}
+	r := tess(t, "doctor")
+	if !regexp.MustCompile(`(?m)^ok    config        .*config\.json$`).MatchString(r.stdout) {
+		t.Errorf("plain output:\n%s", r.stdout)
+	}
+}
+
+func TestDoctorConfigWarnsWithTheLineOfInvalidJSON(t *testing.T) {
+	inInitialisedRepo(t)
+	path := userConfig(t, "{\n  \"display\": {\"color\": \"always\",}\n}\n")
+	checks, _ := doctor(t, 0)
+	c := wantLevel(t, checks, "config", "warn")
+	if !strings.HasPrefix(c.Detail, path+": line 2: ") {
+		t.Errorf("config detail is %q, want the path and the line", c.Detail)
+	}
+	if !strings.Contains(fixText(c), path) {
+		t.Errorf("fix is %q, want it to name the file", fixText(c))
+	}
+	r := tess(t, "doctor")
+	if r.code != 0 || !regexp.MustCompile(`(?m)^warn  config .*\n      fix: `).MatchString(r.stdout) {
+		t.Errorf("plain: exit %d\n%s", r.code, r.stdout)
+	}
+}
+
+func TestDoctorConfigWarnsWithTheKeyAndTheBadValue(t *testing.T) {
+	inInitialisedRepo(t)
+	path := userConfig(t, `{"display": {"symbols": "emoji"}}`)
+	checks, _ := doctor(t, 0)
+	c := wantLevel(t, checks, "config", "warn")
+	if want := path + `: display.symbols is "emoji", not one of unicode, ascii, nerd-font`; c.Detail != want {
+		t.Errorf("config detail is %q, want %q", c.Detail, want)
+	}
+}
+
+func TestDoctorConfigWarnsWhenTheFileCannotBeRead(t *testing.T) {
+	inInitialisedRepo(t)
+	path := userConfig(t, "")
+	if err := os.MkdirAll(path, 0o755); err != nil { // a directory where the file goes
+		t.Fatal(err)
+	}
+	checks, _ := doctor(t, 0)
+	if c := wantLevel(t, checks, "config", "warn"); !strings.HasPrefix(c.Detail, "can't read "+path+": ") {
+		t.Errorf("config detail is %q", c.Detail)
+	}
+}
+
+// The file is the person's, not the repository's: it is checked wherever
+// there is a repository to check, database or not, and never outside one,
+// where the checks stop at repository (acceptance/README.md, "Doctor output").
+func TestDoctorConfigIsCheckedWithoutADatabase(t *testing.T) {
+	inRepo(t, "repo")
+	path := userConfig(t, `{"display": {"color": "never"}}`)
+	checks, _ := doctor(t, 1)
+	if c := wantLevel(t, checks, "config", "ok"); c.Detail != path {
+		t.Errorf("config detail is %q", c.Detail)
 	}
 }
