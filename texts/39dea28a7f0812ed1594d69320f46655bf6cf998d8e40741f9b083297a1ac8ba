@@ -1,0 +1,1 @@
+Unit tests for the path rule per platform (environment injected, not read directly), for a valid file, invalid JSON, a bad value, and no file. doctor.txtar passes. The config and doctor parts of display.txtar cannot pass until the display flag exists, so run them by hand and note which lines pass.

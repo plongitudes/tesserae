@@ -1,0 +1,1 @@
+doctor.txtar, sync.txtar and sync_inbox.txtar pass; display.txtar passes in full; a unit test shows a doctor warn line carries yellow under always and nothing under never. check.sh green.

@@ -1,0 +1,1 @@
+A small package (internal/config or a file in internal/display) with Path() and Load() (value, source path, error); Load never fails a command, it returns the defaults and the error for doctor to show. Validation names the key and the bad value. doctor's check follows the shape of the existing checks in internal/cli.

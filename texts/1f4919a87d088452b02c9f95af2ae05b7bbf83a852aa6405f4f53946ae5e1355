@@ -1,0 +1,1 @@
+display.md leaves ~/.config/tess/config.json to be edited by hand in v1, with doctor reporting its path and parse problems. A config command would read and set display.color and display.symbols (and later the theme) with validation, in the shape git config has.

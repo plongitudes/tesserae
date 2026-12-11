@@ -1,0 +1,1 @@
+docs/design/display.md ships ascii as o w > ~ = x - for ready, waiting, in-progress, pending-review, held, done, omit. = (held) and - (omit) are visually close. Revisit once the set is in use; a change is a contract change in acceptance/README.md section Loop 3.

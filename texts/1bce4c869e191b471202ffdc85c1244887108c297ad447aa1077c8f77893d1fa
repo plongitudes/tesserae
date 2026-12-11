@@ -1,0 +1,1 @@
+Pure functions over a small input type (id, title, type, status, priority, reason, labels, assignee, due, created, updated, parent, blocked by, blocks, children, related, discovered from, texts, comments) and a Styler, returning lines; the width is a parameter, zero meaning no truncation. No command wiring in this item. Use x/ansi for width and truncation of styled text.

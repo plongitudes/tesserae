@@ -1,0 +1,1 @@
+display.txtar passes from its start through the --color and config sections (the long-form section may still fail if show is not yet rewired; say so in the notes); list.txtar passes; cli.txtar passes. check.sh green.

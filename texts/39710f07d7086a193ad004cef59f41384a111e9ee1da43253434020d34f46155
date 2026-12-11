@@ -1,0 +1,1 @@
+A grep for the escape byte in internal/cli finds nothing but the display package's tests. Levels use the ok, info, warn, fail and fix roles of docs/design/display.md.

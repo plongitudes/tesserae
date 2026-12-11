@@ -1,0 +1,1 @@
+show builds the renderer's input from what it already loads (links, texts, comments) and prints the lines; the history and field paths are untouched.

@@ -1,0 +1,1 @@
+One place in internal/cli builds the Styler once per run from the flag, the environment, the config and the stdout mode, and every command renders through it. The tree header and the no-results message keep their current behaviour. Remove the tty-and-NO_COLOR check in list.go in favour of Resolve.

@@ -1,0 +1,1 @@
+Every remaining line tess prints for a person goes through the Styler: doctor's levels (ok, info, warn, fail) and fix lines, sync's resolved, dropped and summary lines, the orientation, errors (error: in text, never a symbol). Remove every remaining ANSI escape written by hand in internal/cli. Nothing changes in plain output except where the contract says.
