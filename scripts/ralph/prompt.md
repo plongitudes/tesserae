@@ -38,6 +38,7 @@ The session-start hook has told you how many issues are ready and when the last 
 
 - `scripts/ralph/check.sh` must end with `=== ALL CHECKS PASS`. It runs `gofmt -l`, `go vet`, the unit tests (nothing skipped), builds `bin/tess`, and reports the acceptance suite test by test. The tests the issue names must now be in the PASS list.
 - Leave notes on the issue: `tess comment ID "..."` with 3–8 bullets: key decisions, deviations from the docs (there should be none; if there are, say so plainly), gotchas, anything the human should look at.
+- Comments sync to a public repository and can't be changed: write paths relative to the repository (`.ralph/cache/x.patch`, never the absolute path of the machine), and nothing about the machine or its user.
 - Leave reflections on the epic: `tess comment tess-8t0 "Reflections (ID): ..."` with 1–4 bullets: where the docs or the suite were ambiguous or felt wrong and how you resolved it, anything you did that you're not confident about, anything in the process (this prompt, the sandbox, the checks, tess itself as a tracker) that got in your way or that a later iteration should know. Be candid and specific. Skip only if you genuinely have nothing to add.
 - `tess status ID done`.
 - Stage explicit paths only (never `git add -A` or `commit -a`). Commit on the current branch. Message:
