@@ -46,10 +46,17 @@ type Section struct {
 // is a tree, two spaces a level. A Header is an ancestor shown as context,
 // not a result: it keeps the short shape with its title and takes no part in
 // the column widths.
+//
+// A Note is what a list has to say about a result beyond its columns, such
+// as what blocks it in `list --blocked` (cli.md: "with their blockers"). It
+// follows the row, a gap after whatever the row ends in, in the meta role.
+// display.md's medium form has no column for it, so it is not one: it is not
+// aligned and a header has none.
 type Row struct {
 	Issue  Issue
 	Depth  int
 	Header bool
+	Note   string
 }
 
 // An Issue is what the forms need to know of an issue. It is this package's
@@ -220,9 +227,10 @@ func (r Renderer) Medium(issues []Issue, width int) []string {
 //
 // The deepest row's indent is counted for every row, so the columns are the
 // same width at every depth and a shallower row merely ends short of the
-// edge.
+// edge. The widest note is counted the same way: its cells come out of the
+// room before the title's share is worked out, so a noted row still fits.
 func (r Renderer) Rows(rows []Row, width int) []string {
-	var idW, priorityW, typeW, titleW, labelsW, depth int
+	var idW, priorityW, typeW, titleW, labelsW, noteW, depth int
 	for _, row := range rows {
 		if row.Header {
 			continue
@@ -233,7 +241,12 @@ func (r Renderer) Rows(rows []Row, width int) []string {
 		typeW = max(typeW, ansi.StringWidth(typeWord(issue.Type)))
 		titleW = max(titleW, ansi.StringWidth(issue.Title))
 		labelsW = max(labelsW, ansi.StringWidth(labelsText(issue.Labels)))
+		noteW = max(noteW, ansi.StringWidth(row.Note))
 		depth = max(depth, row.Depth)
+	}
+	noteRoom := 0
+	if noteW > 0 {
+		noteRoom = len(gap) + noteW
 	}
 
 	// The symbol is one cell in every set (display.md, "Theme").
@@ -241,7 +254,7 @@ func (r Renderer) Rows(rows []Row, width int) []string {
 	titleColumn, withLabels := titleW, labelsW > 0
 	if width > 0 {
 		floor := min(titleFloor, titleW)
-		room := width - fixed
+		room := width - fixed - noteRoom
 		if withLabels {
 			if left := room - len(gap) - labelsW; left >= floor {
 				titleColumn = min(titleW, left)
@@ -274,6 +287,9 @@ func (r Renderer) Rows(rows []Row, width int) []string {
 				// cells the labels column would have taken.
 				limit += len(gap) + labelsW
 			}
+			if row.Note == "" {
+				limit += noteRoom
+			}
 			title = cut(title, limit)
 		}
 
@@ -294,6 +310,9 @@ func (r Renderer) Rows(rows []Row, width int) []string {
 		if labels != "" {
 			b.WriteString(pad(ansi.StringWidth(title), titleColumn) + gap)
 			b.WriteString(r.Styler.Render(RoleLabel, labels))
+		}
+		if row.Note != "" {
+			b.WriteString(gap + r.Styler.Render(RoleMeta, row.Note))
 		}
 		lines = append(lines, b.String())
 	}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/plongitudes/tesserae/internal/display"
 	"github.com/plongitudes/tesserae/internal/tracker"
 )
 
@@ -22,8 +23,7 @@ func Main() int {
 	return run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
 }
 
-// isTerminal reports whether a stream is a terminal, by the file's mode bits
-// (ADR-0020: no terminal library).
+// isTerminal reports whether a stream is a terminal, by the file's mode bits.
 func isTerminal(stream any) bool {
 	f, ok := stream.(*os.File)
 	if !ok {
@@ -39,7 +39,15 @@ type app struct {
 	stdout io.Writer
 	stderr io.Writer
 	json   bool
-	tty    bool // stdout is a terminal: lists are trees, and there is colour
+	color  string // --color as given: auto, never or always; empty when it was not
+	tty    bool   // stdout is a terminal: lists are trees, cut to its width
+
+	// How this run shows issues, set once by setUpDisplay (display.go).
+	view   display.Renderer
+	styled bool // the view writes escape sequences
+	// columns stands in for the terminal's width when it is set; the tests
+	// set it, having no terminal to ask.
+	columns int
 
 	stdinRead bool // a text flag has taken stdin
 }
@@ -52,6 +60,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 }
 
 func (a *app) run(args []string) int {
+	// Until the command line is read: a parse error is printed without it.
+	a.view = plainView()
 	root := a.rootCommand()
 	root.SetArgs(args)
 	// The command comes back even on an error: the one that was run, or the

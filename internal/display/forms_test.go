@@ -463,3 +463,46 @@ func TestReferenceListsWrapByWholeItem(t *testing.T) {
 	got = plainRenderer().Long(issue, 0)
 	wantLines(t, got[3:], []string{"children  ○ t-aaa, ○ t-bbb, ○ t-ccc, ○ t-ddd, ○ t-eee"})
 }
+
+func TestARowsNoteFollowsTheRowInTheMetaRole(t *testing.T) {
+	rows := []Row{
+		{Issue: Issue{ID: "t-1", Status: StatusWaiting, Priority: 1, Type: "task", Title: "Parent", Labels: []string{"auth"}}, Note: "(blocked by t-9)"},
+		{Issue: Issue{ID: "t-2", Status: StatusWaiting, Priority: 2, Type: "task", Title: "Child"}, Note: "(blocked through t-1)"},
+		{Issue: Issue{ID: "t-3", Status: StatusHeld, Priority: 2, Type: "task", Title: "Other"}},
+	}
+	plain := plainRenderer().Rows(rows, 0)
+	wantLines(t, plain, []string{
+		"◷ t-1  P1  task  Parent  auth  (blocked by t-9)",
+		"◷ t-2  P2  task  Child  (blocked through t-1)",
+		"⊝ t-3  P2  task  Other",
+	})
+	styled := styledRenderer().Rows(rows, 0)
+	for i, line := range styled {
+		if ansi.Strip(line) != plain[i] {
+			t.Errorf("styled minus escapes is %q, plain is %q", ansi.Strip(line), plain[i])
+		}
+	}
+	if !strings.Contains(styled[0], "\x1b[2m(blocked by t-9)\x1b[m") {
+		t.Errorf("the note is not faint: %q", styled[0])
+	}
+}
+
+func TestNotesAreCountedAgainstTheWidth(t *testing.T) {
+	long := strings.Repeat("word ", 20) + "end"
+	rows := []Row{
+		{Issue: Issue{ID: "t-1", Status: StatusWaiting, Priority: 1, Type: "task", Title: long}, Note: "(blocked by t-9)"},
+		{Issue: Issue{ID: "t-2", Status: StatusWaiting, Priority: 1, Type: "task", Title: long}},
+	}
+	got := plainRenderer().Rows(rows, 60)
+	for _, line := range got {
+		if w := ansi.StringWidth(line); w > 60 {
+			t.Errorf("%d cells in a width of 60: %q", w, line)
+		}
+	}
+	if !strings.HasSuffix(got[0], "…  (blocked by t-9)") {
+		t.Errorf("the note was lost or the title not cut: %q", got[0])
+	}
+	if ansi.StringWidth(got[1]) != 60 {
+		t.Errorf("a row without a note may run its title through the note's cells: %q", got[1])
+	}
+}

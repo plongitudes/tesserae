@@ -3,12 +3,11 @@ package cli
 import (
 	"context"
 	"fmt"
-	"io"
-	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
 
+	"github.com/plongitudes/tesserae/internal/display"
 	"github.com/plongitudes/tesserae/internal/tracker"
 )
 
@@ -120,22 +119,26 @@ func (a *app) list(ctx context.Context, filter tracker.Filter, l layout) error {
 			a.noReadyIssues()
 			return nil
 		}
-		p := painter{colour: a.colour()}
+		var ls lister
 		if filter.Blocked {
-			if p.blockers, err = tr.ActiveBlockers(ctx); err != nil {
+			if ls.blockers, err = tr.ActiveBlockers(ctx); err != nil {
 				return err
 			}
 		}
+		var rows []display.Row
 		if l.tree || (a.tty && !l.flat) {
 			roots, err := grouped(ctx, tr, issues)
 			if err != nil {
 				return err
 			}
-			p.writeGroups(a.stdout, roots, "")
-			return nil
+			rows = ls.rows(roots, 0)
+		} else {
+			for _, issue := range issues {
+				rows = append(rows, ls.row(issue, 0))
+			}
 		}
-		for _, issue := range issues {
-			fmt.Fprintln(a.stdout, p.line(issue))
+		for _, line := range a.view.Rows(rows, a.width()) {
+			fmt.Fprintln(a.stdout, line)
 		}
 		return nil
 	})
@@ -196,54 +199,6 @@ func grouped(ctx context.Context, tr tracker.Tracker, results []tracker.Issue) (
 	return roots, nil
 }
 
-// ANSI escape codes, written directly (ADR-0020).
-const (
-	ansiReset = "\x1b[0m"
-	ansiDim   = "\x1b[2m"
-	ansiRed   = "\x1b[31m"
-	ansiGreen = "\x1b[32m"
-)
-
-// statusColours are the semantic colours of the status symbols on a
-// terminal; ready is left in the terminal's own colour.
-var statusColours = map[string]string{
-	"waiting":        ansiDim,
-	"in-progress":    "\x1b[33m", // yellow
-	"pending-review": "\x1b[35m", // magenta
-	"held":           "\x1b[36m", // cyan
-	"done":           "\x1b[32m", // green
-	"omit":           ansiDim,
-}
-
-// painter writes list lines, with colour or without.
-// colour says whether plain output may use colour: on a terminal, and not
-// when NO_COLOR is set (docs/design/cli.md, "Output").
-func (a *app) colour() bool { return a.tty && os.Getenv("NO_COLOR") == "" }
-
-type painter struct {
-	colour bool
-	// blockers, when set, are named after each blocked issue: its active
-	// blockers by issue ID.
-	blockers map[string][]string
-}
-
-// line is a result's line: `<symbol> <id> <title>`, and in a list of
-// blocked issues, what blocks it.
-func (p painter) line(issue tracker.Issue) string {
-	symbol := symbols[issue.Status]
-	if colour := statusColours[issue.Status]; p.colour && colour != "" {
-		symbol = colour + symbol + ansiReset
-	}
-	line := symbol + " " + issue.ID + " " + issue.Title
-	if p.blockers == nil {
-		return line
-	}
-	if why := whyBlocked(issue, p.blockers); why != "" {
-		return line + " (" + why + ")"
-	}
-	return line
-}
-
 // whyBlocked says what blocks an issue, given every issue's active blockers
 // (Tracker.ActiveBlockers): those of its own, or, with none of its own, the
 // parent, since an ancestor is then blocked or held and the parent is where
@@ -258,18 +213,38 @@ func whyBlocked(issue tracker.Issue, blockers map[string][]string) string {
 	return ""
 }
 
-// writeGroups writes nodes and what is under them, two spaces further in
-// per level. A header is context, not a result: it is dimmed as a whole.
-func (p painter) writeGroups(w io.Writer, nodes []*listNode, indent string) {
-	for _, node := range nodes {
-		switch {
-		case node.result:
-			fmt.Fprintln(w, indent+p.line(node.issue))
-		case p.colour:
-			fmt.Fprintln(w, ansiDim+indent+symbols[node.issue.Status]+" "+node.issue.ID+" "+node.issue.Title+ansiReset)
-		default:
-			fmt.Fprintln(w, indent+symbols[node.issue.Status]+" "+node.issue.ID+" "+node.issue.Title)
+// lister turns results into the rows of the medium form (display.md,
+// "Forms").
+type lister struct {
+	// blockers, when set, are named after each blocked issue: its active
+	// blockers by issue ID.
+	blockers map[string][]string
+}
+
+// row is a result's row, and in a list of blocked issues, what blocks it as
+// the row's note.
+func (l lister) row(issue tracker.Issue, depth int) display.Row {
+	row := display.Row{Issue: shown(issue), Depth: depth}
+	if l.blockers != nil {
+		if why := whyBlocked(issue, l.blockers); why != "" {
+			row.Note = "(" + why + ")"
 		}
-		p.writeGroups(w, node.children, indent+"  ")
 	}
+	return row
+}
+
+// rows lays nodes and what is under them out as rows, one level deeper per
+// generation. An ancestor that is not a result is a header: context, in the
+// short shape with its title.
+func (l lister) rows(nodes []*listNode, depth int) []display.Row {
+	var rows []display.Row
+	for _, node := range nodes {
+		if node.result {
+			rows = append(rows, l.row(node.issue, depth))
+		} else {
+			rows = append(rows, display.Row{Issue: shown(node.issue), Depth: depth, Header: true})
+		}
+		rows = append(rows, l.rows(node.children, depth+1)...)
+	}
+	return rows
 }

@@ -11,6 +11,15 @@ import (
 	"github.com/plongitudes/tesserae/internal/tracker"
 )
 
+// ANSI escape codes, written directly, for the word diff of a history. They
+// are the last of the first plan's (ADR-0020 before its 2026-12-10
+// amendment) and go when the history is drawn through roles (tess-ddg).
+const (
+	ansiReset = "\x1b[0m"
+	ansiRed   = "\x1b[31m"
+	ansiGreen = "\x1b[32m"
+)
+
 // stamp is how plain output writes a time.
 func stamp(at time.Time) string { return at.UTC().Format(time.RFC3339) }
 

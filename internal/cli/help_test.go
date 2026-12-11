@@ -205,10 +205,11 @@ func everyWord(t *testing.T) map[string]string {
 }
 
 // placeholders are the words a value may be called in a synopsis or a flags
-// table (cli.md, Output), and PREFIX, for init's one flag.
+// table (cli.md, Output), PREFIX, for init's one flag, and WHEN, for the
+// global --color (acceptance/README.md, "Loop 3").
 var placeholders = []string{
 	"TITLE", "ID", "TYPE", "N", "LABEL", "NAME", "TEXT", "DATE", "REASON",
-	"STATUS", "FIELD", "PATH", "PREFIX",
+	"STATUS", "FIELD", "PATH", "PREFIX", "WHEN",
 }
 
 // flagLine is one line of a flags table: the short name, the long name, and
@@ -264,7 +265,7 @@ func TestHelpReadsAsSyntax(t *testing.T) {
 				case takesValue && !slices.Contains(placeholders, value):
 					t.Errorf("--%s is shown with %q, which isn't a placeholder", name, value)
 				}
-				if name == "help" || name == "json" || !strings.Contains(local, line) {
+				if name == "help" || name == "json" || name == "color" || !strings.Contains(local, line) {
 					continue // on every command: in the table, not the synopsis
 				}
 				forms := []string{"--" + name}
