@@ -170,21 +170,3 @@ issues are left as they are. Nothing to remove is not an error.`,
 	cmd.Flags().BoolVar(&all, "all", false, "remove every link the issue has, or every link of the given type")
 	return cmd
 }
-
-// writeTree writes a node as a list line, then what is under it, one step
-// further in.
-func writeTree(w io.Writer, node tracker.TreeNode, indent, mark string) {
-	fmt.Fprintf(w, "%s%s%s %s %s\n", indent, mark, symbols[node.Status], node.ID, node.Title)
-	writeTreeUnder(w, node, indent+"  ")
-}
-
-// writeTreeUnder writes what is under a node: its blockers (marked
-// `blocked by`), then its children.
-func writeTreeUnder(w io.Writer, node tracker.TreeNode, indent string) {
-	for _, blocker := range node.BlockedBy {
-		writeTree(w, blocker, indent, "blocked by ")
-	}
-	for _, child := range node.Children {
-		writeTree(w, child, indent, "")
-	}
-}
