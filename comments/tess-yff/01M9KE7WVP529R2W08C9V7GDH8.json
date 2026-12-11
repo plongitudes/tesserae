@@ -1,0 +1,1 @@
+{"id":"01M9KE7WVP529R2W08C9V7GDH8","issue_id":"tess-yff","author":"claude:ea365d5c","text":"Fixed: line 131 runs doctor with --color=never, since the config file in force says always. Same commit as tess-5z7's fix.","created_at":"2026-12-11T20:55:44Z"}
