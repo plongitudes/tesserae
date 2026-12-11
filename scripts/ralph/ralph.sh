@@ -27,6 +27,8 @@
 # scripts/ralph/check.sh green. There is no push step; the branch stays local
 # for review and merge.
 set -euo pipefail
+# Any other failure under set -e names its line instead of ending the run silently.
+trap 'echo "=== ralph.sh stopped: line $LINENO exited $?" >&2' ERR
 
 probe=0
 if [ "${1:-}" = "--probe" ]; then
@@ -159,9 +161,14 @@ for ((i = 1; i <= max; i++)); do
   statuses_before=$(statuses)
   log="$state/logs/$(date +%Y%m%d-%H%M%S)-$i.jsonl"
 
+  # The log is the record, not claude's exit status: the first loop-3 run ended
+  # silently here after a finished iteration, with no stop line, which is what
+  # set -e does to a failing pipeline. Report the statuses and let the result
+  # check below decide.
   claude_run "$(cat "$here/prompt.md")
 
-$item" | tee "$log" | jq --unbuffered -rj "$stream_text"
+$item" | tee "$log" | jq --unbuffered -rj "$stream_text" \
+    || echo "=== claude pipeline exited ${PIPESTATUS[*]} (claude, tee, jq); judging by the log"
   result=$(jq -r "$final_result" "$log")
 
   if [[ "$result" != *"<promise>DONE</promise>"* ]]; then
