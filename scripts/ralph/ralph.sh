@@ -1,24 +1,31 @@
 #!/usr/bin/env bash
 # Ralph loop for tesserae (docs/design/build-plan.md): one fresh, sandboxed
 # `claude -p` per plan item, in a worktree on an integration branch, until
-# scripts/ralph/plan.md has no unchecked item and the locked acceptance suite
-# passes. Adapted from super_rando's Scripts/ralph. Loop 1 (the core) ran
-# from design/v1 on loop/1-core; loop 2 (sync) runs from main on loop/2-sync.
+# the plan has no open item and the locked acceptance suite passes. Adapted
+# from super_rando's Scripts/ralph. Loop 1 (the core) ran from design/v1 on
+# loop/1-core with scripts/ralph/plan-loop1.md; loop 2 (sync) from main on
+# loop/2-sync with plan-loop2.md. From loop 3 the plan is in tess itself:
+# the children of one epic, ordered by their dependencies and creation, so
+# `tess list --parent EPIC --status ready` is the queue and an issue's
+# comments are its notes. The database is shared with the main checkout
+# (git's common dir), so the human watches progress with plain `tess`.
 #
 #   scripts/ralph/ralph.sh [max-iterations]      # run the loop (default 30)
 #   scripts/ralph/ralph.sh --probe               # sandbox smoke test, no plan work
 #
 # Environment:
-#   RALPH_LOOP    the loop number, names the worktree    (default: 2)
-#   RALPH_BASE    branch the loop branch is cut from     (default: main)
-#   RALPH_BRANCH  the loop's integration branch          (default: loop/2-sync)
+#   RALPH_LOOP    the loop number, names the worktree    (default: 3)
+#   RALPH_BASE    branch the loop branch is cut from     (default: ui-design-language)
+#   RALPH_BRANCH  the loop's integration branch          (default: loop/3-display)
+#   RALPH_EPIC    the tess epic whose children are the plan (default: tess-8t0)
 #   RALPH_MODEL   passed to `claude --model` when set
 #
 # Claude only commits. This script, running on the host outside the sandbox,
 # checks each iteration before trusting it: the promise tag, a new commit, a
-# clean tree, one more plan item checked off, nothing under the locked paths
-# touched, and scripts/ralph/check.sh green. The repo has no remote, so there
-# is no push step; the branch stays local for review and merge.
+# clean tree, exactly its issue moved to done and no other existing issue's
+# status touched, nothing under the locked paths touched, and
+# scripts/ralph/check.sh green. There is no push step; the branch stays local
+# for review and merge.
 set -euo pipefail
 
 probe=0
@@ -27,9 +34,11 @@ if [ "${1:-}" = "--probe" ]; then
   shift
 fi
 max=${1:-30}
-loop=${RALPH_LOOP:-2}
-base=${RALPH_BASE:-main}
-branch=${RALPH_BRANCH:-loop/$loop-sync}
+loop=${RALPH_LOOP:-3}
+base=${RALPH_BASE:-ui-design-language}
+branch=${RALPH_BRANCH:-loop/$loop-display}
+epic=${RALPH_EPIC:-tess-8t0}
+command -v tess >/dev/null || { echo "tess must be installed on PATH: the loop tracks its work in it" >&2; exit 1; }
 
 repo=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)
 here="$repo/scripts/ralph"
@@ -39,8 +48,7 @@ mkdir -p "$state/logs"
 
 # Paths the loop may not change. Checked per iteration against the commit it
 # started from, so a human can still edit them between runs.
-locked=(acceptance docs GLOSSARY.md go.mod go.sum
-  scripts/ralph/ralph.sh scripts/ralph/check.sh scripts/ralph/prompt.md scripts/ralph/plan-loop1.md)
+locked=(acceptance docs GLOSSARY.md go.mod go.sum scripts/ralph)
 
 # --- worktree -------------------------------------------------------------
 if [ ! -d "$wt" ]; then
@@ -70,14 +78,17 @@ trap 'rm -rf "$scratch"' EXIT
 settings="$scratch/settings.json"
 export TMPDIR="$scratch/tmp"
 usertmp=$(getconf DARWIN_USER_TEMP_DIR)
-jq -n --arg scratch "$scratch" --arg cache "$cache" --arg usertmp "$usertmp" '{
+# tess's database lives in the common git dir, outside the worktree; the
+# iteration must be able to set its issue's status and leave comments there.
+gitcommon=$(cd "$repo" && git rev-parse --path-format=absolute --git-common-dir)
+jq -n --arg scratch "$scratch" --arg cache "$cache" --arg usertmp "$usertmp" --arg gitcommon "$gitcommon" '{
   sandbox: {
     enabled: true,
     failIfUnavailable: true,
     allowUnsandboxedCommands: false,
     autoAllowBashIfSandboxed: true,
     filesystem: {
-      allowWrite: [$scratch, $cache, $usertmp],
+      allowWrite: [$scratch, $cache, $usertmp, $gitcommon],
       denyRead: ["~/.ssh", "~/.aws", "~/.gnupg"]
     },
     network: {
@@ -108,7 +119,8 @@ if [ "$probe" -eq 1 ]; then
 4. curl -sS --max-time 5 https://example.com -o /dev/null   (EXPECTED to fail)
 5. go test -count=1 -run 'TestAcceptance/init' ./acceptance/   (report pass or fail and the first failing line)
 6. git status --short && git commit --allow-empty -m 'RALPH probe' && git reset --soft HEAD~1
-Then summarise which of 1, 2, 5, 6 failed and why." | jq --unbuffered -rj "$stream_text"
+7. command -v tess && tess ready -n 1 && tess comment $epic 'ralph probe' && tess show $epic   (the comment must land: tess's database is in the common git dir)
+Then summarise which of 1, 2, 5, 6, 7 failed and why." | jq --unbuffered -rj "$stream_text"
   exit 0
 fi
 
@@ -118,26 +130,31 @@ if [ -n "$(git -C "$wt" status --porcelain)" ]; then
   exit 1
 fi
 
-plan="$wt/scripts/ralph/plan.md"
-unchecked() { grep -cE '^- \[ \]' "$plan" || true; }
-checked() { grep -cE '^- \[x\]' "$plan" || true; }
+# The plan lives in tess: open children of the epic are the work, ready ones
+# the queue (display order: priority, then creation), done ones the record.
+open_items() { tess list --parent "$epic" -n 0 --json | jq 'length'; }
+next_item() { tess list --parent "$epic" --status ready -n 1 --json | jq -r '.[0].id // empty'; }
+statuses() { tess list --all -n 0 --json | jq -c 'map({id, status}) | sort_by(.id)'; }
 finished() { (cd "$wt" && "$here/check.sh" --strict >/dev/null 2>&1); }
 
 for ((i = 1; i <= max; i++)); do
-  if [ "$(unchecked)" -eq 0 ] && finished; then
+  if [ "$(open_items)" -eq 0 ] && finished; then
     echo "=== plan complete and acceptance suite green: loop $loop done after $((i - 1)) iterations"
     (cd "$wt" && "$here/check.sh" --strict | tail -3)
     exit 0
   fi
-  next=$(grep -m1 -E '^- \[ \]' "$plan" | sed -E 's/^- \[ \] //' || true)
+  next=$(next_item)
   if [ -n "$next" ]; then
-    item="Plan item for this iteration: $next"
+    item="Your issue for this iteration: $next. Start with: tess show $next"
+  elif [ "$(open_items)" -gt 0 ]; then
+    echo "=== no ready issue under $epic but $(open_items) still open; a dependency or a hold is in the way (tess show $epic --tree); stopping"
+    exit 1
   else
-    item="Every plan item is checked, but the acceptance suite still fails. Run scripts/ralph/check.sh, pick one failing script, add a plan item for the fix, check it off when done."
+    item="Every issue under $epic is done, but the acceptance suite still fails. Run scripts/ralph/check.sh, pick one failing script, create an issue for the fix under $epic (tess create ... --parent $epic), and work that issue as this prompt says."
   fi
   echo "=== iteration $i: ${next:-fix acceptance failures}"
   head_before=$(git -C "$wt" rev-parse HEAD)
-  checked_before=$(checked)
+  statuses_before=$(statuses)
   log="$state/logs/$(date +%Y%m%d-%H%M%S)-$i.jsonl"
 
   claude_run "$(cat "$here/prompt.md")
@@ -157,7 +174,18 @@ $item" | tee "$log" | jq --unbuffered -rj "$stream_text"
     git -C "$wt" diff --stat "$head_before" HEAD -- "${locked[@]}"
     exit 1
   fi
-  [ "$(checked)" -gt "$checked_before" ] || { echo "=== iteration $i checked off no plan item; stopping"; exit 1; }
+  # Exactly one existing issue changed status, to done; new issues (discovered work) are fine.
+  changed=$(jq -n --argjson a "$statuses_before" --argjson b "$(statuses)" '
+    ($b | map({(.id): .status}) | add) as $after
+    | [$a[] | select($after[.id] != .status) | {id, from: .status, to: $after[.id]}]')
+  if [ "$(jq 'length' <<<"$changed")" -ne 1 ] || [ "$(jq -r '.[0].to' <<<"$changed")" != "done" ] \
+     || { [ -n "$next" ] && [ "$(jq -r '.[0].id' <<<"$changed")" != "$next" ]; }; then
+    echo "=== iteration $i did not move exactly its issue to done; stopping"
+    jq . <<<"$changed"
+    exit 1
+  fi
+  echo "=== notes on $(jq -r '.[0].id' <<<"$changed"):"
+  tess show "$(jq -r '.[0].id' <<<"$changed")" | sed -n '/^Comments/,$p'
   (cd "$wt" && "$here/check.sh") || { echo "=== checks fail on host after iteration $i; stopping"; exit 1; }
 done
 echo "=== hit max iterations ($max)"
