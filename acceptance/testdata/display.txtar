@@ -74,7 +74,7 @@ exec tess list
 stdout '^◐ '$R2
 stdout '^≈ '$R1
 exec tess status $R1 done --json
-exec tess status $R2 omit --json
+exec tess status $R2 omit -r 'superseded' --json
 exec tess list --all
 stdout '^✓ '$R1
 stdout '^× '$R2
@@ -115,8 +115,8 @@ cp config.json $WORK/xdg/tess/config.json
 exec tess list
 stdout '\x1b\['
 exec tess list --color=never
-stdout '^w '$TOP'  +P0  +chore  +Fix README typo$'
-stdout '^w '$EPIC
+stdout '^o '$TOP'  +P0  +chore  +Fix README typo$'
+stdout '^o '$EPIC
 ! stdout '\x1b'
 exec tess list --all --color=never
 stdout '^x '$R1
@@ -128,7 +128,7 @@ env NO_COLOR=
 exec tess doctor --json
 json stdout .[8].check config
 json stdout .[8].level ok
-exec tess doctor
+exec tess doctor --color=never
 stdout '^ok +config +.*config\.json$'
 
 # A file that cannot be used counts as absent, and doctor says why.
