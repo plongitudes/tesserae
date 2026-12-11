@@ -64,6 +64,8 @@ cache="$state/cache"
 mkdir -p "$cache"
 export RALPH_CACHE="$cache"
 export GOMODCACHE="$cache/gomod" GOCACHE="$cache/gobuild"
+# staticcheck (check.sh) caches under the user cache dir, outside the sandbox.
+export STATICCHECK_CACHE="$cache/staticcheck"
 (cd "$wt" && go mod download all && go build ./... && go vet ./... >/dev/null) # vet also compiles the test packages
 export GOFLAGS=-mod=readonly GOPROXY=off GOTOOLCHAIN=local
 
