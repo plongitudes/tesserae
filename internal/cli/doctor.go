@@ -66,13 +66,28 @@ func (r *report) failed() bool {
 	return false
 }
 
+// levelRoles are the roles the level words are drawn in (display.md,
+// "Roles"). The word is the carrier; the colour restates it.
+var levelRoles = map[string]display.Role{
+	levelOK:   display.RoleOK,
+	levelInfo: display.RoleInfo,
+	levelWarn: display.RoleWarn,
+	levelFail: display.RoleFail,
+}
+
 // write prints the report as plain text: the level, the check and the
-// detail in columns, and a check's fix on a line of its own under it.
-func (r *report) write(w io.Writer) {
+// detail in columns, and a check's fix on a line of its own under it. The
+// level word is in its level's role and the `fix:` prefix in the fix role;
+// the check, the detail and the fix itself are text. The level's column is
+// padded outside the styled word, so that plain output is styled output
+// minus the escapes (display.md, principle 2).
+func (r *report) write(w io.Writer, style display.Styler) {
 	for _, c := range r.checks {
-		fmt.Fprintf(w, "%-6s%-12s  %s\n", c.Level, c.Check, c.Detail)
+		pad := strings.Repeat(" ", max(0, 6-len(c.Level)))
+		fmt.Fprintf(w, "%s%s%s\n", style.Render(levelRoles[c.Level], c.Level), pad,
+			style.Render(display.RoleText, fmt.Sprintf("%-12s  %s", c.Check, c.Detail)))
 		if c.Fix != nil {
-			fmt.Fprintf(w, "      fix: %s\n", *c.Fix)
+			fmt.Fprintf(w, "      %s %s\n", style.Render(display.RoleFix, "fix:"), style.Render(display.RoleText, *c.Fix))
 		}
 	}
 }
@@ -102,7 +117,7 @@ reached.`,
 		Args: cobra.NoArgs,
 		RunE: action(func(cmd *cobra.Command, args []string) error {
 			r := examine(cmd.Context(), reach)
-			if err := a.print(r.checks, r.write); err != nil {
+			if err := a.print(r.checks, func(w io.Writer) { r.write(w, a.view.Styler) }); err != nil {
 				return err
 			}
 			if r.failed() {

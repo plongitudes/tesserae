@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/plongitudes/tesserae/internal/display"
 	"github.com/plongitudes/tesserae/internal/textdiff"
 )
 
@@ -398,16 +399,16 @@ func TestPlainStatusSaysWhyAnIssueShowsAsWaiting(t *testing.T) {
 	child := newID(t, "Child", "--parent", parent)
 
 	wantPlain(t, tess(t, "status", parent, "ready"),
-		"⊖ "+parent+" Parent",
+		"◷ "+parent+" Parent",
 		"  shows as waiting: blocked by "+gate+", "+other,
 	)
 	wantPlain(t, tess(t, "status", child, "ready"),
-		"⊖ "+child+" Child",
+		"◷ "+child+" Child",
 		"  shows as waiting: blocked through "+parent,
 	)
 	ok[object](t, "status", gate, other, "done")
 	wantPlain(t, tess(t, "status", parent, "ready"),
-		"⊖ "+parent+" Parent",
+		"◷ "+parent+" Parent",
 		"  shows as waiting: it has open children",
 	)
 	// A status that is not waiting says nothing more, blocked or not.
@@ -682,12 +683,13 @@ func TestShowHistoryMarksTheWordsThatChanged(t *testing.T) {
 func TestWordDiffColoursEachLine(t *testing.T) {
 	spans := []textdiff.Span{{Kind: textdiff.Equal, Text: "Keep "}, {Kind: textdiff.Removed, Text: "old"}, {Kind: textdiff.Added, Text: "new\nline"}}
 	var plain, coloured strings.Builder
-	writeWordDiff(&plain, spans, "  ", false)
-	writeWordDiff(&coloured, spans, "  ", true)
+	theme := display.DefaultTheme()
+	writeWordDiff(&plain, spans, "  ", display.NewStyler(theme, display.ModeNever))
+	writeWordDiff(&coloured, spans, "  ", display.NewStyler(theme, display.ModeAlways))
 	if plain.String() != "  Keep [-old-]{+new\n  line+}\n" {
 		t.Errorf("plain: %q", plain.String())
 	}
-	want := "  Keep \x1b[31m[-old-]\x1b[0m\x1b[32m{+new\x1b[0m\n  \x1b[32mline+}\x1b[0m\n"
+	want := "  Keep " + red + "[-old-]" + reset + green + "{+new" + reset + "\n  " + green + "line+}" + reset + "\n"
 	if coloured.String() != want {
 		t.Errorf("coloured: %q", coloured.String())
 	}

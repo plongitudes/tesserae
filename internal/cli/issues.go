@@ -373,7 +373,7 @@ given. It needs at least one of them, and does not apply to --title.`,
 				if err != nil {
 					return err
 				}
-				return a.print(issue, func(w io.Writer) { writeLine(w, issue) })
+				return a.print(issue, func(w io.Writer) { a.writeLine(w, issue) })
 			})
 		}),
 	}

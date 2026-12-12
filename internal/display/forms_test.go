@@ -66,6 +66,23 @@ func TestShortNeverDimsTheSymbolOrTheID(t *testing.T) {
 	}
 }
 
+func TestNamedIsTheShortFormAndTheTitle(t *testing.T) {
+	held := Issue{ID: "tess-mr0", Status: StatusHeld, Title: "Rotate keys"}
+	if got := plainRenderer().Named(held); got != "⊝ tess-mr0 Rotate keys" {
+		t.Errorf("got %q", got)
+	}
+	// The title is in its workability role: faint when nobody can act on
+	// the issue, the default foreground when someone can. The symbol and
+	// the ID are as the short form has them.
+	if got, want := styledRenderer().Named(held), "\x1b[34m⊝\x1b[m tess-mr0 \x1b[2mRotate keys\x1b[m"; got != want {
+		t.Errorf("held: got %q, want %q", got, want)
+	}
+	ready := Issue{ID: "tess-mr0", Status: StatusReady, Title: "Rotate keys"}
+	if got, want := styledRenderer().Named(ready), "\x1b[32m○\x1b[m tess-mr0 Rotate keys"; got != want {
+		t.Errorf("ready: got %q, want %q", got, want)
+	}
+}
+
 func TestMediumAlignsItsColumns(t *testing.T) {
 	got := plainRenderer().Medium(contractList(), 0)
 	wantLines(t, got, []string{

@@ -150,8 +150,8 @@ func (a *app) noReadyIssues() {
 	if !a.tty {
 		return
 	}
-	fmt.Fprintln(a.stderr, "no ready issues")
-	fmt.Fprintln(a.stderr, "hint: tess list shows every open issue; tess list --blocked shows what blocks them")
+	fmt.Fprintln(a.stderr, a.words("no ready issues"))
+	fmt.Fprintln(a.stderr, a.words("hint: tess list shows every open issue; tess list --blocked shows what blocks them"))
 }
 
 // listNode is an issue in a hierarchical list: a result, or an ancestor of

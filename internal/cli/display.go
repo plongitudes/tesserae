@@ -58,7 +58,6 @@ func (a *app) setUpDisplay() error {
 	}
 	theme := display.DefaultTheme()
 	a.view = display.Renderer{Styler: display.NewStyler(theme, mode), Theme: theme, Set: set}
-	a.styled = mode == display.ModeAlways
 	return nil
 }
 

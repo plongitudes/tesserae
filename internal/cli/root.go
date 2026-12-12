@@ -58,7 +58,7 @@ names one issue. Plain output is styled on a terminal and nowhere else;
 			return a.setUpDisplay()
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			_, err := fmt.Fprint(a.stdout, orientation)
+			_, err := fmt.Fprint(a.stdout, a.words("%s", orientation))
 			return err
 		},
 	}

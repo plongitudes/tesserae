@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/plongitudes/tesserae/internal/display"
 	"github.com/plongitudes/tesserae/internal/sync"
 )
 
@@ -541,7 +542,9 @@ func TestDoctorConfigIsOkWithThePathWhenTheFileWasRead(t *testing.T) {
 	if c := wantLevel(t, checks, "config", "ok"); c.Detail != path {
 		t.Errorf("config detail is %q, want %q", c.Detail, path)
 	}
-	r := tess(t, "doctor")
+	// The file says always, so doctor is styled by it; never is the flag's
+	// to say, and shows the line as the words it is.
+	r := tess(t, "doctor", "--color=never")
 	if !regexp.MustCompile(`(?m)^ok    config        .*config\.json$`).MatchString(r.stdout) {
 		t.Errorf("plain output:\n%s", r.stdout)
 	}
@@ -595,5 +598,56 @@ func TestDoctorConfigIsCheckedWithoutADatabase(t *testing.T) {
 	checks, _ := doctor(t, 1)
 	if c := wantLevel(t, checks, "config", "ok"); c.Detail != path {
 		t.Errorf("config detail is %q", c.Detail)
+	}
+}
+
+// A level word is drawn in its role and the fix: prefix in the fix role
+// (display.md, "Roles"); the padding, the check and the detail are not
+// styled, and under never nothing is.
+func TestDoctorLevelsAreStyledByRole(t *testing.T) {
+	r := &report{}
+	r.add("git", levelOK, "git 2.50", "")
+	r.add("sync", levelInfo, "never synced", "")
+	r.add("config", levelWarn, "bad file", "mend it")
+	r.add("database", levelFail, "gone", "tess init")
+	theme := display.DefaultTheme()
+
+	var styled strings.Builder
+	r.write(&styled, display.NewStyler(theme, display.ModeAlways))
+	const blue = "\x1b[34m"
+	want := green + "ok" + reset + "    git           git 2.50\n" +
+		blue + "info" + reset + "  sync          never synced\n" +
+		yellow + "warn" + reset + "  config        bad file\n" +
+		"      " + faint + "fix:" + reset + " mend it\n" +
+		red + "fail" + reset + "  database      gone\n" +
+		"      " + faint + "fix:" + reset + " tess init\n"
+	if styled.String() != want {
+		t.Errorf("styled:\n%q\nwant:\n%q", styled.String(), want)
+	}
+
+	var plain strings.Builder
+	r.write(&plain, display.NewStyler(theme, display.ModeNever))
+	if strings.Contains(plain.String(), "\x1b") {
+		t.Errorf("never still styles: %q", plain.String())
+	}
+	if plain.String() != unstyled(styled.String()) {
+		t.Errorf("plain is not styled minus the escapes:\n%q\n%q", plain.String(), unstyled(styled.String()))
+	}
+}
+
+// The whole of doctor, sync and an error: --color=always adds escape
+// sequences and nothing else, and --color=never leaves none.
+func TestDoctorUnderColorFlags(t *testing.T) {
+	newProject(t)
+	plain := tess(t, "doctor")
+	styled := tess(t, "doctor", "--color=always")
+	if !strings.Contains(styled.stdout, green+"ok"+reset) {
+		t.Errorf("doctor --color=always has no green ok: %q", styled.stdout)
+	}
+	if unstyled(styled.stdout) != plain.stdout {
+		t.Errorf("styled minus the escapes:\n%s\nplain:\n%s", unstyled(styled.stdout), plain.stdout)
+	}
+	if r := tess(t, "doctor", "--color=never"); strings.Contains(r.stdout, "\x1b") || r.stdout != plain.stdout {
+		t.Errorf("doctor --color=never: %q", r.stdout)
 	}
 }

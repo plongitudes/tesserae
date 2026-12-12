@@ -14,15 +14,6 @@ import (
 	"github.com/plongitudes/tesserae/internal/tracker"
 )
 
-// ANSI escape codes, written directly, for the word diff of a history. They
-// are the last of the first plan's (ADR-0020 before its 2026-12-10
-// amendment) and go when the history is drawn through roles (tess-ddg).
-const (
-	ansiReset = "\x1b[0m"
-	ansiRed   = "\x1b[31m"
-	ansiGreen = "\x1b[32m"
-)
-
 // stamp is how plain output writes a time.
 func stamp(at time.Time) string { return at.UTC().Format(time.RFC3339) }
 
@@ -177,7 +168,7 @@ func treeRows(node tracker.TreeNode, depth int, look lookup) ([]display.Row, err
 // that keeps its reason.
 //
 // When and who are in the meta role, as they are on a comment; what changed
-// is the text. The word diff still paints itself (see ansiRed).
+// is the text, and the word diff marks its runs (writeWordDiff).
 func (a *app) historyLines(issue tracker.Issue) []string {
 	style := a.view.Styler
 	if len(issue.History) == 0 && len(issue.Comments) == 0 {
@@ -208,7 +199,7 @@ func (a *app) historyLines(issue tracker.Issue) []string {
 			// and the words that changed are marked below (tess-yuh).
 			event(e, textSide(*e.OldText), textSide(*e.NewText))
 			var diff strings.Builder
-			writeWordDiff(&diff, textdiff.Words(*e.OldText, *e.NewText), "  ", a.styled)
+			writeWordDiff(&diff, textdiff.Words(*e.OldText, *e.NewText), "  ", style)
 			for _, line := range strings.Split(strings.TrimRight(diff.String(), "\n"), "\n") {
 				// An empty line of a text is the indent alone, and no line
 				// ends in whitespace.
@@ -235,29 +226,25 @@ func textSide(body string) string {
 // writeWordDiff writes a word diff the way git --word-diff does: removed
 // runs as [-...-] and added runs as {+...+}, always, so the marks survive a
 // pipe; in colour, removed is red and added green as well. A run may span
-// lines, as it does in git; the colour is restarted on each line so a pager
-// shows it right. Every line is indented.
-func writeWordDiff(w io.Writer, spans []textdiff.Span, indent string, colour bool) {
+// lines, as it does in git; the Styler restarts the colour on each line, so
+// a pager shows it right. Every line is indented.
+//
+// display.md has no role for a removed or an added run. They are drawn in
+// fail and ok, the two roles whose looks are the red and the green a diff
+// has in git and that acceptance/README.md asks for ("with colour on a
+// terminal"); a role each of their own was the other choice, and would have
+// been a thirty-second and thirty-third role the design does not name. The
+// marks are the carrier either way (tess-ddg's notes flag it).
+func writeWordDiff(w io.Writer, spans []textdiff.Span, indent string, style display.Styler) {
 	var b strings.Builder
 	for _, s := range spans {
-		text, paint := s.Text, ""
 		switch s.Kind {
 		case textdiff.Removed:
-			text, paint = "[-"+text+"-]", ansiRed
+			b.WriteString(style.Render(display.RoleFail, "[-"+s.Text+"-]"))
 		case textdiff.Added:
-			text, paint = "{+"+text+"+}", ansiGreen
-		}
-		if !colour || paint == "" {
-			b.WriteString(text)
-			continue
-		}
-		for i, line := range strings.Split(text, "\n") {
-			if i > 0 {
-				b.WriteByte('\n')
-			}
-			if line != "" {
-				b.WriteString(paint + line + ansiReset)
-			}
+			b.WriteString(style.Render(display.RoleOK, "{+"+s.Text+"+}"))
+		default:
+			b.WriteString(style.Render(display.RoleText, s.Text))
 		}
 	}
 	for _, line := range strings.Split(strings.TrimRight(b.String(), "\n"), "\n") {

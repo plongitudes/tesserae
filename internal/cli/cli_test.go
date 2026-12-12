@@ -545,3 +545,25 @@ func TestUsageErrorShowsTheFormItIsAbout(t *testing.T) {
 		}
 	}
 }
+
+// What tess prints that is not a list or an issue goes through the roles
+// too: --color=always adds escape sequences and nothing else, never leaves
+// none, and an error is the word and never a symbol or a colour.
+func TestTheRemainingOutputUnderColorFlags(t *testing.T) {
+	p := newProject(t)
+	styled := tess(t, "status", p.chore, "held", "-r", "later", "--color=always")
+	const blue = "\x1b[34m"
+	if want := blue + "⊝" + reset + " " + p.chore + " " + faint + "Chore" + reset + "\n"; styled.stdout != want {
+		t.Errorf("status --color=always: %q, want %q", styled.stdout, want)
+	}
+	if r := tess(t, "status", p.chore, "held", "-r", "later", "--color=never"); r.stdout != unstyled(styled.stdout) {
+		t.Errorf("status --color=never: %q", r.stdout)
+	}
+	if r := tess(t, "--color=always"); r.stdout != orientation {
+		t.Errorf("the orientation under --color=always:\n%q", r.stdout)
+	}
+	r := tess(t, "show", "nothing-here", "--color=always")
+	if r.code != 1 || !strings.HasPrefix(r.stderr, "error: ") || strings.Contains(r.stderr, "\x1b") {
+		t.Errorf("an error under --color=always: %d %q", r.code, r.stderr)
+	}
+}

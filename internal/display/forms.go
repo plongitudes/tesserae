@@ -137,6 +137,16 @@ func (r Renderer) Short(ref Ref) string {
 	return r.symbol(ref.Status) + " " + r.Styler.Render(RoleText, ref.ID)
 }
 
+// Named is the short form with the title after it: how a command names the
+// issue it has just changed, on a line of its own (`tess status`, `tess
+// update`, and the issues a change unblocked). It is not a fourth form: the
+// reference is the short form, and the title beside it is in its
+// workability role, as it is in a medium row. There are no columns, since
+// such a line stands alone or in a list of two or three.
+func (r Renderer) Named(issue Issue) string {
+	return r.Short(Ref{ID: issue.ID, Status: issue.Status}) + " " + r.Styler.Render(titleRole(issue.Status), issue.Title)
+}
+
 // reference is the short form inside a long form, where the prefix repeats
 // on every line and is drawn in the prefix role. Principle 3 says the ID is
 // never dimmed and "Forms" says the prefix is; read together, the part that
