@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"reflect"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -158,21 +159,25 @@ func TestListJSONIsFlatAndCarriesTheHierarchyEvenWithTree(t *testing.T) {
 	}
 }
 
-func TestPlainListsAreFlatOffATerminal(t *testing.T) {
+// The rows below are the medium form (display.md, "Forms"): symbol, ID,
+// priority, type, title, labels. Every ID of a test's project is the same
+// length, so the columns line up without counting.
+
+func TestPlainListsAreFlatMediumRowsOffATerminal(t *testing.T) {
 	p := newProject(t)
 	wantPlain(t, tess(t, "ready"),
-		"○ "+p.grand+" Grand",
-		"○ "+p.second+" Second",
-		"○ "+p.chore+" Chore",
+		"○ "+p.grand+"  P0  task   Grand",
+		"○ "+p.second+"  P1  task   Second  auth",
+		"○ "+p.chore+"  P2  chore  Chore",
 	)
 	ok[object](t, "status", p.second, "in-progress")
 	ok[object](t, "status", p.chore, "held", "-r", "later")
 	wantPlain(t, tess(t, "list"),
-		"○ "+p.grand+" Grand",
-		"⊖ "+p.epic+" Epic",
-		"◐ "+p.second+" Second",
-		"❄ "+p.chore+" Chore",
-		"⊖ "+p.first+" First",
+		"○ "+p.grand+"  P0  task   Grand",
+		"◷ "+p.epic+"  P1  epic   Epic",
+		"◐ "+p.second+"  P1  task   Second  auth",
+		"⊝ "+p.chore+"  P2  chore  Chore",
+		"◷ "+p.first+"  P3  task   First   auth",
 	)
 }
 
@@ -184,36 +189,37 @@ func TestAnEmptyPlainListPrintsNothing(t *testing.T) {
 
 func TestTreeShowsAncestorsAsHeadersAndIndentsResults(t *testing.T) {
 	p := newProject(t)
-	// The epic and First are not ready: they are context for the results.
-	// Groups sort by their best result, so the epic's group (Grand, p0)
-	// comes before Chore, and inside it First's group before Second.
+	// The epic and First are not ready: they are context for the results,
+	// in the short shape with the title. Groups sort by their best result,
+	// so the epic's group (Grand, p0) comes before Chore, and inside it
+	// First's group before Second.
 	wantPlain(t, tess(t, "ready", "--tree"),
-		"⊖ "+p.epic+" Epic",
-		"  ⊖ "+p.first+" First",
-		"    ○ "+p.grand+" Grand",
-		"  ○ "+p.second+" Second",
-		"○ "+p.chore+" Chore",
+		"◷ "+p.epic+" Epic",
+		"  ◷ "+p.first+" First",
+		"    ○ "+p.grand+"  P0  task   Grand",
+		"  ○ "+p.second+"  P1  task   Second  auth",
+		"○ "+p.chore+"  P2  chore  Chore",
 	)
 }
 
 func TestTreePutsAResultThatIsAlsoAParentInItsPlaceOnce(t *testing.T) {
 	p := newProject(t)
 	wantPlain(t, tess(t, "list", "--tree"),
-		"⊖ "+p.epic+" Epic",
-		"  ⊖ "+p.first+" First",
-		"    ○ "+p.grand+" Grand",
-		"  ○ "+p.second+" Second",
-		"○ "+p.chore+" Chore",
+		"◷ "+p.epic+"  P1  epic   Epic",
+		"  ◷ "+p.first+"  P3  task   First   auth",
+		"    ○ "+p.grand+"  P0  task   Grand",
+		"  ○ "+p.second+"  P1  task   Second  auth",
+		"○ "+p.chore+"  P2  chore  Chore",
 	)
 }
 
 func TestTheLimitCountsResultsNotHeaders(t *testing.T) {
 	p := newProject(t)
 	wantPlain(t, tess(t, "ready", "--tree", "-n", "2"),
-		"⊖ "+p.epic+" Epic",
-		"  ⊖ "+p.first+" First",
-		"    ○ "+p.grand+" Grand",
-		"  ○ "+p.second+" Second",
+		"◷ "+p.epic+" Epic",
+		"  ◷ "+p.first+" First",
+		"    ○ "+p.grand+"  P0  task  Grand",
+		"  ○ "+p.second+"  P1  task  Second  auth",
 	)
 }
 
@@ -227,41 +233,67 @@ func TestAHeaderCanBeAnIssueTheFilterLeavesOut(t *testing.T) {
 	ok[object](t, "status", parent, "done")
 	wantPlain(t, tess(t, "list", "--status", "done", "--type", "task", "-s", "chil", "--tree"),
 		"✓ "+parent+" Parent",
-		"  ✓ "+child+" Child",
+		"  ✓ "+child+"  P2  task  Child",
 	)
 }
 
+// The escape sequences of the built-in theme, as Lip Gloss writes them.
 const (
-	dim   = "\x1b[2m"
-	reset = "\x1b[0m"
+	faint  = "\x1b[2m"
+	green  = "\x1b[32m"
+	yellow = "\x1b[33m"
+	red    = "\x1b[31m"
+	reset  = "\x1b[m"
 )
 
-func TestOnATerminalListsAreTreesWithDimmedHeaders(t *testing.T) {
+var escapes = regexp.MustCompile(`\x1b\[[0-9;]*m`)
+
+// unstyled is a styled output with its escape sequences taken out.
+func unstyled(s string) string { return escapes.ReplaceAllString(s, "") }
+
+func TestOnATerminalListsAreTreesWithHeadersAsContext(t *testing.T) {
 	p := newProject(t)
-	t.Setenv("NO_COLOR", "")
 	r := onTTY(t, "ready", "-n", "1")
+	// A header's title is context; its symbol keeps its status colour and
+	// its ID is never dimmed (display.md, principle 3). A result's type is
+	// faint and P0 is red.
 	wantPlain(t, r,
-		dim+"⊖ "+p.epic+" Epic"+reset,
-		dim+"  ⊖ "+p.first+" First"+reset,
-		"    ○ "+p.grand+" Grand",
+		yellow+"◷"+reset+" "+p.epic+" "+faint+"Epic"+reset,
+		"  "+yellow+"◷"+reset+" "+p.first+" "+faint+"First"+reset,
+		"    "+green+"○"+reset+" "+p.grand+"  "+red+"P0"+reset+"  "+faint+"task"+reset+"  Grand",
 	)
+}
+
+func TestStyledOutputIsPlainOutputPlusEscapes(t *testing.T) {
+	p := newProject(t)
+	ok[object](t, "status", p.chore, "held", "-r", "later")
+	ok[[]any](t, "link", p.chore, "blocks", p.second)
+	for _, args := range [][]string{{"list", "--all"}, {"list", "--tree"}, {"ready", "--tree"}, {"list", "--blocked"}} {
+		plain := tess(t, args...)
+		styled := tess(t, append(args, "--color=always")...)
+		if !strings.Contains(styled.stdout, "\x1b[") {
+			t.Errorf("%v --color=always has no escape sequence: %q", args, styled.stdout)
+		}
+		if unstyled(styled.stdout) != plain.stdout {
+			t.Errorf("%v: styled minus the escapes:\n%s\nplain:\n%s", args, unstyled(styled.stdout), plain.stdout)
+		}
+	}
 }
 
 func TestFlatForcesOneLinePerResultOnATerminal(t *testing.T) {
 	p := newProject(t)
-	t.Setenv("NO_COLOR", "")
-	wantPlain(t, onTTY(t, "ready", "--flat"),
-		"○ "+p.grand+" Grand",
-		"○ "+p.second+" Second",
-		"○ "+p.chore+" Chore",
+	wantPlain(t, onTTY(t, "ready", "--flat", "--color=never"),
+		"○ "+p.grand+"  P0  task   Grand",
+		"○ "+p.second+"  P1  task   Second  auth",
+		"○ "+p.chore+"  P2  chore  Chore",
 	)
 }
 
-func TestColourIsOnlyForATerminalAndFollowsTheStatus(t *testing.T) {
+func TestColourIsOnlyForATerminalUnlessAsked(t *testing.T) {
 	p := newProject(t)
 	ok[object](t, "status", p.chore, "done")
-	t.Setenv("NO_COLOR", "")
-	want := "\x1b[32m✓\x1b[0m " + p.chore + " Chore\n"
+	// done has no hue: its symbol is the default foreground (tess-d5i).
+	want := "✓ " + p.chore + "  P2  " + faint + "chore" + reset + "  " + faint + "Chore" + reset + "\n"
 	if r := onTTY(t, "list", "--status", "done"); r.stdout != want {
 		t.Errorf("on a terminal: %q, want %q", r.stdout, want)
 	}
@@ -270,12 +302,177 @@ func TestColourIsOnlyForATerminalAndFollowsTheStatus(t *testing.T) {
 			t.Errorf("%v off a terminal has escape codes: %q", args, r.stdout)
 		}
 	}
-	t.Setenv("NO_COLOR", "1")
-	if r := onTTY(t, "list", "--all"); strings.Contains(r.stdout, "\x1b") {
-		t.Errorf("NO_COLOR on a terminal has escape codes: %q", r.stdout)
-	}
 	if r := onTTY(t, "list", "--all", "--json"); strings.Contains(r.stdout, "\x1b") {
 		t.Errorf("--json on a terminal has escape codes: %q", r.stdout)
+	}
+}
+
+// styles reports whether a run wrote an escape sequence.
+func styles(r result) bool { return strings.Contains(r.stdout, "\x1b[") }
+
+func TestTheColorFlagDecidesBeforeTheEnvironmentAndTheTerminal(t *testing.T) {
+	newProject(t)
+	for _, c := range []struct {
+		name   string
+		env    [2]string // NO_COLOR, CLICOLOR_FORCE
+		tty    bool
+		args   []string
+		styled bool
+	}{
+		{name: "a pipe is plain", args: []string{"list"}},
+		{name: "a terminal is styled", tty: true, args: []string{"list"}, styled: true},
+		{name: "auto is the default", tty: true, args: []string{"list", "--color=auto"}, styled: true},
+		{name: "auto off a terminal", args: []string{"list", "--color", "auto"}},
+		{name: "always styles a pipe", args: []string{"list", "--color=always"}, styled: true},
+		{name: "never on a terminal", tty: true, args: []string{"list", "--color=never"}},
+		{name: "always is not for --json", args: []string{"list", "--color=always", "--json"}},
+		{name: "NO_COLOR on a terminal", env: [2]string{"1", ""}, tty: true, args: []string{"list"}},
+		{name: "any non-empty NO_COLOR counts", env: [2]string{"no", ""}, tty: true, args: []string{"list"}},
+		{name: "always beats NO_COLOR", env: [2]string{"1", ""}, args: []string{"list", "--color=always"}, styled: true},
+		{name: "CLICOLOR_FORCE styles a pipe", env: [2]string{"", "1"}, args: []string{"list"}, styled: true},
+		{name: "never beats CLICOLOR_FORCE", env: [2]string{"", "1"}, args: []string{"list", "--color=never"}},
+		{name: "CLICOLOR_FORCE is not for --json", env: [2]string{"", "1"}, args: []string{"list", "--json"}},
+		{name: "ready takes the flag too", args: []string{"ready", "--color=always"}, styled: true},
+		{name: "the flag may come first", args: []string{"--color=always", "list"}, styled: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("NO_COLOR", c.env[0])
+			t.Setenv("CLICOLOR_FORCE", c.env[1])
+			run := tess
+			if c.tty {
+				run = onTTY
+			}
+			r := run(t, c.args...)
+			if r.code != 0 || styles(r) != c.styled {
+				t.Errorf("exit %d, styled %v, want %v: %q", r.code, styles(r), c.styled, r.stdout)
+			}
+		})
+	}
+}
+
+func TestNeverLeavesNoAttributeAtAll(t *testing.T) {
+	newProject(t)
+	// Bold and faint are escape sequences too: plain means plain.
+	for _, args := range [][]string{{"list", "--color=never"}, {"ready", "--color=never"}, {"list", "--tree", "--color=never"}} {
+		if r := onTTY(t, args...); strings.Contains(r.stdout, "\x1b") {
+			t.Errorf("%v: %q", args, r.stdout)
+		}
+	}
+}
+
+func TestABadColorValueIsInvalidArgumentOnEveryCommand(t *testing.T) {
+	inInitialisedRepo(t)
+	id := newID(t, "One")
+	for _, args := range [][]string{
+		{"list"}, {"ready"}, {"show", id}, {"doctor"}, {"comment", id, "Text"}, {},
+	} {
+		e := wantError(t, tess(t, append(args, "--color=sometimes", "--json")...), "invalid_argument")
+		if message, _ := e["message"].(string); !strings.Contains(message, "sometimes") || !strings.Contains(message, "auto, never, always") {
+			t.Errorf("%v: the message does not name the value and the choices: %q", args, message)
+		}
+	}
+	r := tess(t, "list", "--color=sometimes")
+	if r.code != 1 || !strings.HasPrefix(r.stderr, "error: ") || !strings.Contains(r.stderr, "usage: tess list") {
+		t.Errorf("plain: exit %d, stderr %q", r.code, r.stderr)
+	}
+	// The command did not run: the comment above was refused, not made.
+	if comments := ok[object](t, "show", id)["comments"].([]any); len(comments) != 0 {
+		t.Errorf("a command with a bad --color ran: %v", comments)
+	}
+}
+
+func TestTheConfigFileSetsColourAndTheSymbolSet(t *testing.T) {
+	p := newProject(t)
+	userConfig(t, `{"display": {"color": "always", "symbols": "ascii"}}`)
+	if r := tess(t, "list"); !styles(r) {
+		t.Errorf("display.color always: no escape sequence in %q", r.stdout)
+	}
+	wantPlain(t, tess(t, "list", "--color=never"),
+		"o "+p.grand+"  P0  task   Grand",
+		"w "+p.epic+"  P1  epic   Epic",
+		"o "+p.second+"  P1  task   Second  auth",
+		"o "+p.chore+"  P2  chore  Chore",
+		"w "+p.first+"  P3  task   First   auth",
+	)
+	// The flag and the environment both come before the file.
+	if r := tess(t, "list", "--color=auto"); styles(r) {
+		t.Errorf("--color=auto off a terminal sets the file's always aside: %q", r.stdout)
+	}
+	t.Setenv("NO_COLOR", "1")
+	if r := tess(t, "list"); styles(r) {
+		t.Errorf("NO_COLOR beats the file: %q", r.stdout)
+	}
+	t.Setenv("NO_COLOR", "")
+	userConfig(t, `{"display": {"color": "never"}}`)
+	if r := onTTY(t, "list"); styles(r) {
+		t.Errorf("display.color never on a terminal: %q", r.stdout)
+	}
+	t.Setenv("CLICOLOR_FORCE", "1")
+	if r := tess(t, "list"); !styles(r) {
+		t.Errorf("CLICOLOR_FORCE beats the file: %q", r.stdout)
+	}
+}
+
+func TestAConfigFileThatCannotBeUsedCountsAsAbsent(t *testing.T) {
+	p := newProject(t)
+	want := tess(t, "list")
+	for _, text := range []string{
+		`{"display": {"color": "always",}`,
+		`{"display": {"symbols": "emoji"}}`,
+		// One bad value sets the good one beside it aside too.
+		`{"display": {"color": "always", "symbols": "emoji"}}`,
+	} {
+		userConfig(t, text)
+		r := tess(t, "list")
+		if r.code != 0 || r.stderr != "" || r.stdout != want.stdout {
+			t.Errorf("%s: exit %d, stderr %q, stdout:\n%s\nwant:\n%s", text, r.code, r.stderr, r.stdout, want.stdout)
+		}
+	}
+	if !strings.HasPrefix(want.stdout, "○ "+p.grand) {
+		t.Errorf("the default symbols: %q", want.stdout)
+	}
+}
+
+// onTTYOf is onTTY on a terminal of the given width.
+func onTTYOf(t *testing.T, columns int, args ...string) result {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	a := &app{stdin: strings.NewReader(""), stdout: &stdout, stderr: &stderr, tty: true, columns: columns}
+	code := a.run(args)
+	return result{code, stdout.String(), stderr.String()}
+}
+
+func TestTitlesAreCutToTheTerminalsWidthAndNowhereElse(t *testing.T) {
+	inInitialisedRepo(t)
+	long := strings.TrimSpace(strings.Repeat("a long title ", 12))
+	id := newID(t, long, "-l", "auth")
+
+	// "○ ID  P2  task  " is what comes before the title.
+	before := 2 + len(id) + 2 + 2 + 2 + 4 + 2
+	r := onTTYOf(t, 60, "list", "--flat", "--color=never")
+	line := strings.TrimSuffix(r.stdout, "\n")
+	if cells := len([]rune(line)); cells != 60 {
+		t.Errorf("%d cells on a terminal of 60: %q", cells, line)
+	}
+	room := 60 - before - len("  auth")
+	if want := "○ " + id + "  P2  task  " + long[:room-1] + "…  auth"; line != want {
+		t.Errorf("got  %q\nwant %q", line, want)
+	}
+
+	// A terminal whose width cannot be read is 80 wide.
+	r = onTTY(t, "list", "--flat", "--color=never")
+	if cells := len([]rune(strings.TrimSuffix(r.stdout, "\n"))); cells != 80 {
+		t.Errorf("%d cells on a terminal of unknown width, want 80: %q", cells, r.stdout)
+	}
+
+	// Off a terminal nothing is cut, styled or not: the width is the
+	// terminal's, not the colour's.
+	want := "○ " + id + "  P2  task  " + long + "  auth\n"
+	if r := tess(t, "list"); r.stdout != want {
+		t.Errorf("piped: %q, want %q", r.stdout, want)
+	}
+	if r := tess(t, "list", "--color=always"); unstyled(r.stdout) != want {
+		t.Errorf("piped and styled: %q, want %q", unstyled(r.stdout), want)
 	}
 }
 
@@ -299,10 +496,10 @@ func TestBlockedListsShowWhatBlocksEachIssue(t *testing.T) {
 	ok[[]any](t, "link", other, "blocks", parent)
 	ok[object](t, "status", other, "done")
 	// Other is done, so only Gate is named; Child is blocked by way of
-	// its parent.
+	// its parent. What blocks a row follows it as a note.
 	wantPlain(t, tess(t, "list", "--blocked"),
-		"⊖ "+parent+" Parent (blocked by "+gate+")",
-		"⊖ "+child+" Child (blocked through "+parent+")",
+		"◷ "+parent+"  P2  task  Parent  (blocked by "+gate+")",
+		"◷ "+child+"  P2  task  Child  (blocked through "+parent+")",
 	)
 }
 
@@ -319,10 +516,10 @@ func TestAParentListedAfterItsChildStillSortsByTheChild(t *testing.T) {
 	// The parent is itself a result, last in list order, but its group's
 	// best result is the p0 child, so the group leads.
 	wantPlain(t, tess(t, "list", "--tree"),
-		"⊖ "+parent+" Parent",
-		"  ○ "+early+" Early child",
-		"  ○ "+late+" Late child",
-		"○ "+alone+" Alone",
+		"◷ "+parent+"  P4  task  Parent",
+		"  ○ "+early+"  P0  task  Early child",
+		"  ○ "+late+"  P3  task  Late child",
+		"○ "+alone+"  P1  task  Alone",
 	)
 }
 

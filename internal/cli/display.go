@@ -1,0 +1,108 @@
+package cli
+
+import (
+	"os"
+	"runtime"
+
+	"github.com/charmbracelet/x/term"
+
+	"github.com/plongitudes/tesserae/internal/display"
+	"github.com/plongitudes/tesserae/internal/tracker"
+)
+
+// This file is the one place a run decides how it shows issues to a person
+// (display.md, "Colour on and off" and "User config"): whether to style, in
+// which symbol set, and how wide. Commands render through a.view and ask
+// a.width; none of them reads --color, NO_COLOR or the config file itself.
+
+// defaultWidth is the width of a terminal whose width cannot be read
+// (display.md, "Width").
+const defaultWidth = 80
+
+// plainView is the renderer before the command line has been read, and for
+// --json: nothing styled, the default symbols.
+func plainView() display.Renderer {
+	theme := display.DefaultTheme()
+	return display.Renderer{Styler: display.NewStyler(theme, display.ModeNever), Theme: theme, Set: display.SetUnicode}
+}
+
+// setUpDisplay builds the renderer for this run from the --color flag, the
+// environment, the user config file and whether stdout is a terminal, in
+// that order of precedence (display.Resolve). It runs once, before any
+// command's body.
+//
+// A config file that is missing or cannot be used counts as absent and is
+// not an error here: LoadConfig then gives the zero Config, and saying what
+// is wrong with the file is doctor's work (acceptance/README.md, "Loop 3").
+// Only a bad --color is refused, as the command-line error it is.
+//
+// --json is never styled, whatever the flag says. Its output does not go
+// through the renderer at all; the plain Styler is so that nothing a later
+// change routes through a.view can put an escape sequence in it either. The
+// flag is still checked: a bad value is a bad value in any output mode.
+func (a *app) setUpDisplay() error {
+	var cfg display.Config
+	if path, ok := display.ConfigPath(runtime.GOOS, os.Getenv); ok {
+		cfg, _ = display.LoadConfig(path)
+	}
+	mode, err := display.Resolve(a.color, os.Getenv, string(cfg.Color), a.tty)
+	if err != nil {
+		return usage("%s", err)
+	}
+	if a.json {
+		mode = display.ModeNever
+	}
+	set := cfg.Symbols
+	if set == "" {
+		set = display.SetUnicode
+	}
+	theme := display.DefaultTheme()
+	a.view = display.Renderer{Styler: display.NewStyler(theme, mode), Theme: theme, Set: set}
+	return nil
+}
+
+// width is the width the forms are laid out to: the terminal's when stdout
+// is one, 80 when that cannot be read, and zero, which cuts nothing, when
+// stdout is not a terminal (display.md, "Width"). It follows the terminal
+// and not the colour: --color=always into a pipe styles whole titles.
+func (a *app) width() int {
+	if !a.tty {
+		return 0
+	}
+	if a.columns > 0 {
+		return a.columns
+	}
+	if f, ok := a.stdout.(*os.File); ok {
+		// x/term is the module Lip Gloss and colorprofile read the terminal
+		// through; the standard library has no way to ask for the size.
+		if w, _, err := term.GetSize(f.Fd()); err == nil && w > 0 {
+			return w
+		}
+	}
+	return defaultWidth
+}
+
+// shown is an issue as the forms take it. The list forms need only what a
+// listed issue carries; links, texts and comments are the long form's and
+// are filled in by show.
+func shown(issue tracker.Issue) display.Issue {
+	d := display.Issue{
+		ID:        issue.ID,
+		Title:     issue.Title,
+		Type:      issue.Type,
+		Status:    display.Status(issue.Status),
+		Priority:  issue.Priority,
+		Labels:    issue.Labels,
+		Due:       issue.DueAt,
+		Created:   issue.CreatedAt,
+		CreatedBy: issue.CreatedBy,
+		Updated:   issue.UpdatedAt,
+	}
+	if issue.StatusReason != nil {
+		d.Reason = *issue.StatusReason
+	}
+	if issue.Assignee != nil {
+		d.Assignee = *issue.Assignee
+	}
+	return d
+}

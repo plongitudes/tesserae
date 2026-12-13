@@ -40,7 +40,8 @@ worktree. An issue that is ready can be worked on now; one that is blocked,
 or has open children, shows as waiting until that clears.
 
 Every command takes --json. An ID can be shortened to any part of it that
-names one issue.`,
+names one issue. Plain output is styled on a terminal and nowhere else;
+--color=never or NO_COLOR turns that off, --color=always forces it.`,
 		Example: `  tess init --prefix api
   tess create "Fix the login redirect" -t bug -p 1
   tess ready
@@ -51,8 +52,13 @@ names one issue.`,
 		// Errors are printed once, by run, in the shape --json asks for.
 		SilenceErrors: true,
 		SilenceUsage:  true,
+		// Every command, the root included: no command sets one of its own,
+		// which would take this one's place.
+		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+			return a.setUpDisplay()
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			_, err := fmt.Fprint(a.stdout, orientation)
+			_, err := fmt.Fprint(a.stdout, a.words("%s", orientation))
 			return err
 		},
 	}
@@ -61,6 +67,7 @@ names one issue.`,
 	root.SetOut(a.stdout)
 	root.SetErr(a.stderr)
 	root.PersistentFlags().BoolVarP(&a.json, "json", "j", false, "print JSON: the result on stdout, an error object on stderr")
+	root.PersistentFlags().StringVar(&a.color, "color", "", "style plain output `WHEN`: auto (on a terminal, unless NO_COLOR is set), never, always")
 	root.AddCommand(
 		a.initCommand(),
 		a.createCommand(),

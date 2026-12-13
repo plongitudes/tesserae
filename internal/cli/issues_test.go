@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/plongitudes/tesserae/internal/display"
 	"github.com/plongitudes/tesserae/internal/textdiff"
 )
 
@@ -105,24 +106,6 @@ func TestShowWithSeveralIDsIsAnArrayInTheOrderAsked(t *testing.T) {
 		t.Errorf("show gave %v", got)
 	}
 	wantError(t, tess(t, "show", a, "t-zzzzzzzz", "--json"), "not_found")
-}
-
-func TestPlainShowPrintsTheIssueInFull(t *testing.T) {
-	inInitialisedRepo(t)
-	blocker := newID(t, "Blocker")
-	id := newID(t, "Detailed", "-t", "bug", "-p", "1", "-d", "Steps to reproduce", "-l", "ui", "-a", "alice", "-b", blocker)
-	r := tess(t, "show", id)
-	if r.code != 0 {
-		t.Fatalf("exit %d: %s", r.code, r.stderr)
-	}
-	if !strings.HasPrefix(r.stdout, "⊖ "+id+" Detailed\n") {
-		t.Errorf("first line is not the list line:\n%s", r.stdout)
-	}
-	for _, want := range []string{"bug", "waiting", "alice", "ui", "Steps to reproduce", blocker, "tester"} {
-		if !strings.Contains(r.stdout, want) {
-			t.Errorf("plain show doesn't mention %q:\n%s", want, r.stdout)
-		}
-	}
 }
 
 func TestUpdateChangesEveryNonStatusField(t *testing.T) {
@@ -385,7 +368,7 @@ func TestPlainShowWithHistoryInterleavesCommentsWithTheEvents(t *testing.T) {
 	ok[object](t, "update", id, "-p", "0")
 
 	r := tess(t, "show", id, "--history")
-	_, history, found := strings.Cut(r.stdout, "\nHistory:\n")
+	_, history, found := strings.Cut(r.stdout, "\nHistory\n")
 	want := "  2026-01-01T00:00:12Z tester: status ready → in-progress\n" +
 		"  2026-01-01T00:00:13Z tester commented:\n" +
 		"    Halfway there\n" +
@@ -394,11 +377,11 @@ func TestPlainShowWithHistoryInterleavesCommentsWithTheEvents(t *testing.T) {
 	if r.code != 0 || !found || history != want {
 		t.Errorf("exit %d, stderr %q, history:\n%s\nwant:\n%s", r.code, r.stderr, history, want)
 	}
-	if strings.Contains(r.stdout, "Comments:") {
+	if strings.Contains(r.stdout, "Comments") {
 		t.Errorf("the comments are listed apart from the history:\n%s", r.stdout)
 	}
 	// Without --history the comments have their own section.
-	if r := tess(t, "show", id); !strings.Contains(r.stdout, "\nComments:\n  2026-01-01T00:00:13Z tester:\n    Halfway there\n") {
+	if r := tess(t, "show", id); !strings.Contains(r.stdout, "\nComments\n  2026-01-01T00:00:13Z tester:\n    Halfway there\n") {
 		t.Errorf("plain show without --history:\n%s", r.stdout)
 	}
 }
@@ -416,16 +399,16 @@ func TestPlainStatusSaysWhyAnIssueShowsAsWaiting(t *testing.T) {
 	child := newID(t, "Child", "--parent", parent)
 
 	wantPlain(t, tess(t, "status", parent, "ready"),
-		"⊖ "+parent+" Parent",
+		"◷ "+parent+" Parent",
 		"  shows as waiting: blocked by "+gate+", "+other,
 	)
 	wantPlain(t, tess(t, "status", child, "ready"),
-		"⊖ "+child+" Child",
+		"◷ "+child+" Child",
 		"  shows as waiting: blocked through "+parent,
 	)
 	ok[object](t, "status", gate, other, "done")
 	wantPlain(t, tess(t, "status", parent, "ready"),
-		"⊖ "+parent+" Parent",
+		"◷ "+parent+" Parent",
 		"  shows as waiting: it has open children",
 	)
 	// A status that is not waiting says nothing more, blocked or not.
@@ -468,29 +451,51 @@ func TestShowWithTreeAddsTheNestedNodesBelowTheIssue(t *testing.T) {
 	}
 }
 
-func TestPlainShowWithTreePrintsTheTreeIndentedUnderTheIssue(t *testing.T) {
+// show --tree: the Tree is everything that hangs off the issue, nested, in
+// medium rows; a blocker says in its note what it blocks.
+func TestPlainShowWithTreeNestsChildrenAndBlockersInTheTree(t *testing.T) {
 	inInitialisedRepo(t)
-	root, child, blocker := newID(t, "Root"), newID(t, "Child"), newID(t, "Blocker")
-	tess(t, "link", root, "parent-of", child)
+	at(t, 1)
+	root := newID(t, "Root")
+	at(t, 2)
+	child := newID(t, "Child", "--parent", root, "-l", "auth")
+	at(t, 3)
+	blocker := newID(t, "Blocker", "-t", "bug")
 	tess(t, "link", blocker, "blocks", child)
+	at(t, 4)
+	grand := newID(t, "Grandchild", "--parent", child)
 
-	plain := tess(t, "show", root)
-	r := tess(t, "show", root, "--tree")
-	want := plain.stdout + strings.Join([]string{
+	head := []string{
+		"◷ " + root + "  P2  task",
+		"Root",
 		"",
-		"Tree:",
-		"  ⊖ " + child + " Child",
-		"    blocked by ○ " + blocker + " Blocker",
+		"children  ◷ " + child,
+		"created   2026-01-01T00:00:11Z by tester",
+		"updated   2026-01-01T00:00:11Z",
 		"",
-	}, "\n")
-	if r.code != 0 || r.stdout != want {
-		t.Errorf("exit %d (%s), stdout:\n%s\nwant:\n%s", r.code, r.stderr, r.stdout, want)
+		"Tree",
 	}
+	// Without --tree, the children and no further.
+	wantPlain(t, tess(t, "show", root), append(head,
+		"  ◷ "+child+"  P2  task  Child  auth",
+	)...)
+	wantPlain(t, tess(t, "show", root, "--tree"), append(head,
+		"  ◷ "+child+"  P2  task  Child       auth",
+		"    ○ "+blocker+"  P2  bug   Blocker  (blocks "+child+")",
+		"    ◷ "+grand+"  P2  task  Grandchild",
+	)...)
 
 	// An issue with nothing under it says so.
-	r = tess(t, "show", blocker, "--tree")
-	if !strings.HasSuffix(r.stdout, "\nTree:\n  no children or blockers\n") {
+	r := tess(t, "show", blocker, "--tree")
+	if !strings.HasSuffix(r.stdout, "\n\nTree\n  no children or blockers\n") {
 		t.Errorf("show --tree of a leaf:\n%s", r.stdout)
+	}
+	// The history comes before the Tree, whether or not it has anything in it.
+	for _, id := range []string{root, blocker} {
+		r := tess(t, "show", id, "--tree", "--history")
+		if h, tr := strings.Index(r.stdout, "\nHistory\n"), strings.Index(r.stdout, "\nTree\n"); h < 0 || tr < h {
+			t.Errorf("show --tree --history of %s:\n%s", id, r.stdout)
+		}
 	}
 }
 
@@ -678,12 +683,13 @@ func TestShowHistoryMarksTheWordsThatChanged(t *testing.T) {
 func TestWordDiffColoursEachLine(t *testing.T) {
 	spans := []textdiff.Span{{Kind: textdiff.Equal, Text: "Keep "}, {Kind: textdiff.Removed, Text: "old"}, {Kind: textdiff.Added, Text: "new\nline"}}
 	var plain, coloured strings.Builder
-	writeWordDiff(&plain, spans, "  ", false)
-	writeWordDiff(&coloured, spans, "  ", true)
+	theme := display.DefaultTheme()
+	writeWordDiff(&plain, spans, "  ", display.NewStyler(theme, display.ModeNever))
+	writeWordDiff(&coloured, spans, "  ", display.NewStyler(theme, display.ModeAlways))
 	if plain.String() != "  Keep [-old-]{+new\n  line+}\n" {
 		t.Errorf("plain: %q", plain.String())
 	}
-	want := "  Keep \x1b[31m[-old-]\x1b[0m\x1b[32m{+new\x1b[0m\n  \x1b[32mline+}\x1b[0m\n"
+	want := "  Keep " + red + "[-old-]" + reset + green + "{+new" + reset + "\n  " + green + "line+}" + reset + "\n"
 	if coloured.String() != want {
 		t.Errorf("coloured: %q", coloured.String())
 	}

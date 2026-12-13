@@ -14,6 +14,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/plongitudes/tesserae/internal/display"
 	"github.com/plongitudes/tesserae/internal/tracker"
 )
 
@@ -22,8 +23,7 @@ func Main() int {
 	return run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
 }
 
-// isTerminal reports whether a stream is a terminal, by the file's mode bits
-// (ADR-0020: no terminal library).
+// isTerminal reports whether a stream is a terminal, by the file's mode bits.
 func isTerminal(stream any) bool {
 	f, ok := stream.(*os.File)
 	if !ok {
@@ -39,7 +39,14 @@ type app struct {
 	stdout io.Writer
 	stderr io.Writer
 	json   bool
-	tty    bool // stdout is a terminal: lists are trees, and there is colour
+	color  string // --color as given: auto, never or always; empty when it was not
+	tty    bool   // stdout is a terminal: lists are trees, cut to its width
+
+	// How this run shows issues, set once by setUpDisplay (display.go).
+	view display.Renderer
+	// columns stands in for the terminal's width when it is set; the tests
+	// set it, having no terminal to ask.
+	columns int
 
 	stdinRead bool // a text flag has taken stdin
 }
@@ -52,6 +59,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 }
 
 func (a *app) run(args []string) int {
+	// Until the command line is read: a parse error is printed without it.
+	a.view = plainView()
 	root := a.rootCommand()
 	root.SetArgs(args)
 	// The command comes back even on an error: the one that was run, or the
@@ -155,6 +164,12 @@ type errorBody struct {
 // "or:" line, as git prints one, unless the error says which form it is
 // about), and where that command's examples are; in the envelope the
 // synopsis is the hint.
+//
+// The lines are in the text role: an error is the word `error:` and never a
+// symbol or a colour (acceptance/README.md, "Loop 3"). The fail role was
+// considered for the word and left to doctor, whose level it is in
+// display.md; and whether to style was decided by looking at stdout, which
+// says nothing about where stderr goes.
 func (a *app) printError(err error, cmd *cobra.Command, asJSON bool) {
 	refusal, commandLine := classify(err)
 	var lines []string
@@ -174,10 +189,10 @@ func (a *app) printError(err error, cmd *cobra.Command, asJSON bool) {
 		}
 		writeJSON(a.stderr, envelope{body})
 	case commandLine:
-		fmt.Fprintf(a.stderr, "error: %s\nusage: %s\nrun '%s --help' for examples\n",
-			refusal.Message, strings.Join(lines, "\n   or: "), cmd.CommandPath())
+		fmt.Fprintln(a.stderr, a.words("error: %s\nusage: %s\nrun '%s --help' for examples",
+			refusal.Message, strings.Join(lines, "\n   or: "), cmd.CommandPath()))
 	default:
-		fmt.Fprintf(a.stderr, "error: %s\n", refusal.Message)
+		fmt.Fprintln(a.stderr, a.words("error: %s", refusal.Message))
 		// An import lists what is wrong, one line each, between the error
 		// and the hint; a single problem is already the message.
 		if len(refusal.Problems) > 1 {
@@ -186,11 +201,11 @@ func (a *app) printError(err error, cmd *cobra.Command, asJSON bool) {
 				if p.Issue != "" {
 					where += " " + p.Issue
 				}
-				fmt.Fprintf(a.stderr, "  %s: %s\n", where, p.Message)
+				fmt.Fprintln(a.stderr, a.words("  %s: %s", where, p.Message))
 			}
 		}
 		if refusal.Hint != "" {
-			fmt.Fprintf(a.stderr, "hint: %s\n", refusal.Hint)
+			fmt.Fprintln(a.stderr, a.words("hint: %s", refusal.Hint))
 		}
 	}
 }

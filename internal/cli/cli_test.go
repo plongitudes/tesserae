@@ -33,7 +33,7 @@ func isolate(t *testing.T) string {
 	t.Setenv("GIT_CONFIG_GLOBAL", gitconfig)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("TESS_NOW", "2026-01-01T00:00:00Z")
-	for _, v := range []string{"TESS_ACTOR", "CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_REMOTE"} {
+	for _, v := range []string{"TESS_ACTOR", "CLAUDECODE", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_REMOTE", "XDG_CONFIG_HOME", "NO_COLOR", "CLICOLOR_FORCE"} {
 		t.Setenv(v, "")
 	}
 	// git reads an empty GIT_DIR as a path, so these two have to be absent.
@@ -543,5 +543,27 @@ func TestUsageErrorShowsTheFormItIsAbout(t *testing.T) {
 		if got.Error.Hint != c.hint {
 			t.Errorf("%s: hint %q, want %q", name, got.Error.Hint, c.hint)
 		}
+	}
+}
+
+// What tess prints that is not a list or an issue goes through the roles
+// too: --color=always adds escape sequences and nothing else, never leaves
+// none, and an error is the word and never a symbol or a colour.
+func TestTheRemainingOutputUnderColorFlags(t *testing.T) {
+	p := newProject(t)
+	styled := tess(t, "status", p.chore, "held", "-r", "later", "--color=always")
+	const blue = "\x1b[34m"
+	if want := blue + "⊝" + reset + " " + p.chore + " " + faint + "Chore" + reset + "\n"; styled.stdout != want {
+		t.Errorf("status --color=always: %q, want %q", styled.stdout, want)
+	}
+	if r := tess(t, "status", p.chore, "held", "-r", "later", "--color=never"); r.stdout != unstyled(styled.stdout) {
+		t.Errorf("status --color=never: %q", r.stdout)
+	}
+	if r := tess(t, "--color=always"); r.stdout != orientation {
+		t.Errorf("the orientation under --color=always:\n%q", r.stdout)
+	}
+	r := tess(t, "show", "nothing-here", "--color=always")
+	if r.code != 1 || !strings.HasPrefix(r.stderr, "error: ") || strings.Contains(r.stderr, "\x1b") {
+		t.Errorf("an error under --color=always: %d %q", r.code, r.stderr)
 	}
 }

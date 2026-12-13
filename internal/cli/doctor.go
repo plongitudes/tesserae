@@ -9,11 +9,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/plongitudes/tesserae/internal/display"
 	"github.com/plongitudes/tesserae/internal/git"
 	"github.com/plongitudes/tesserae/internal/sync"
 	"github.com/plongitudes/tesserae/internal/tracker"
@@ -64,13 +66,28 @@ func (r *report) failed() bool {
 	return false
 }
 
+// levelRoles are the roles the level words are drawn in (display.md,
+// "Roles"). The word is the carrier; the colour restates it.
+var levelRoles = map[string]display.Role{
+	levelOK:   display.RoleOK,
+	levelInfo: display.RoleInfo,
+	levelWarn: display.RoleWarn,
+	levelFail: display.RoleFail,
+}
+
 // write prints the report as plain text: the level, the check and the
-// detail in columns, and a check's fix on a line of its own under it.
-func (r *report) write(w io.Writer) {
+// detail in columns, and a check's fix on a line of its own under it. The
+// level word is in its level's role and the `fix:` prefix in the fix role;
+// the check, the detail and the fix itself are text. The level's column is
+// padded outside the styled word, so that plain output is styled output
+// minus the escapes (display.md, principle 2).
+func (r *report) write(w io.Writer, style display.Styler) {
 	for _, c := range r.checks {
-		fmt.Fprintf(w, "%-6s%-12s  %s\n", c.Level, c.Check, c.Detail)
+		pad := strings.Repeat(" ", max(0, 6-len(c.Level)))
+		fmt.Fprintf(w, "%s%s%s\n", style.Render(levelRoles[c.Level], c.Level), pad,
+			style.Render(display.RoleText, fmt.Sprintf("%-12s  %s", c.Check, c.Detail)))
 		if c.Fix != nil {
-			fmt.Fprintf(w, "      fix: %s\n", *c.Fix)
+			fmt.Fprintf(w, "      %s %s\n", style.Render(display.RoleFix, "fix:"), style.Render(display.RoleText, *c.Fix))
 		}
 	}
 }
@@ -89,16 +106,18 @@ status is 1 only when a check is at fail.
 
 The checks, in order: git, repository, database, prefix, remote, sync (when
 this copy last synced, and how many issues changed since), hooks (those of
-` + "`tess setup claude`" + `) and other_trackers (another issue tracker's hooks or
-directory beside tess). Nothing is changed. Only --remote uses the network:
-it fetches from the remote to see that it can be reached.`,
+` + "`tess setup claude`" + `), other_trackers (another issue tracker's hooks or
+directory beside tess) and config (your own config file: where it is, and
+what is wrong with it when it cannot be used). Nothing is changed. Only
+--remote uses the network: it fetches from the remote to see that it can be
+reached.`,
 		Example: `  tess doctor
   tess doctor --remote
   tess doctor --json`,
 		Args: cobra.NoArgs,
 		RunE: action(func(cmd *cobra.Command, args []string) error {
 			r := examine(cmd.Context(), reach)
-			if err := a.print(r.checks, r.write); err != nil {
+			if err := a.print(r.checks, func(w io.Writer) { r.write(w, a.view.Styler) }); err != nil {
 				return err
 			}
 			if r.failed() {
@@ -162,7 +181,35 @@ func examine(ctx context.Context, reach bool) *report {
 	}
 	r.hooks(root)
 	r.otherTrackers(root)
+	r.config(display.ConfigPath(runtime.GOOS, os.Getenv))
 	return r
+}
+
+// config reports the user config file (display.md, "User config";
+// acceptance/README.md, "Loop 3"): ok with its path when it was read, info
+// when there is none, and warn with what was wrong when it is there and
+// cannot be used. It is never a fail: every command treats such a file as
+// absent and runs on the defaults, so nothing is broken, only ignored, and
+// doctor is the one place that says so. known is false when there is no
+// home directory to look in.
+func (r *report) config(path string, known bool) {
+	const name = "config"
+	if !known {
+		r.add(name, levelInfo, "no file: there is no home directory to look for one in", "")
+		return
+	}
+	_, err := display.LoadConfig(path)
+	fix := "correct " + path + " by hand, or delete it to use the defaults"
+	switch {
+	case err == nil:
+		r.add(name, levelOK, path, "")
+	case errors.Is(err, os.ErrNotExist):
+		r.add(name, levelInfo, "no file at "+path, "")
+	case errors.Is(err, display.ErrConfigInvalid):
+		r.add(name, levelWarn, fmt.Sprintf("%s: %v", path, err), fix)
+	default:
+		r.add(name, levelWarn, fmt.Sprintf("can't read %s: %v", path, err), "make "+path+" a file you can read, or delete it to use the defaults")
+	}
 }
 
 // message is an error's text without its code or hint.

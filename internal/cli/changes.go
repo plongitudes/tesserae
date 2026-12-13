@@ -12,14 +12,14 @@ import (
 )
 
 // writeNewlyUnblocked lists the issues a change unblocked, if there are any.
-func writeNewlyUnblocked(w io.Writer, issues []tracker.Issue) {
+func (a *app) writeNewlyUnblocked(w io.Writer, issues []tracker.Issue) {
 	if len(issues) == 0 {
 		return
 	}
-	fmt.Fprintln(w, "newly unblocked:")
+	fmt.Fprintln(w, a.words("newly unblocked:"))
 	for _, issue := range issues {
 		fmt.Fprint(w, "  ")
-		writeLine(w, issue)
+		a.writeLine(w, issue)
 	}
 }
 
@@ -90,12 +90,12 @@ and its reason is changed. Several IDs are changed together or not at all.`,
 				}
 				return a.print(change, func(w io.Writer) {
 					for _, issue := range change.Updated {
-						writeLine(w, issue)
+						a.writeLine(w, issue)
 						if showsAsWaiting(issue) {
-							fmt.Fprintf(w, "  shows as waiting: %s\n", whyWaiting(issue, blockers))
+							fmt.Fprintln(w, a.words("  shows as waiting: %s", whyWaiting(issue, blockers)))
 						}
 					}
-					writeNewlyUnblocked(w, change.NewlyUnblocked)
+					a.writeNewlyUnblocked(w, change.NewlyUnblocked)
 				})
 			})
 		}),
@@ -138,7 +138,7 @@ its children.`,
 					for _, issue := range change.Updated {
 						fmt.Fprintf(w, "retired %s %s\n", issue.ID, issue.Title)
 					}
-					writeNewlyUnblocked(w, change.NewlyUnblocked)
+					a.writeNewlyUnblocked(w, change.NewlyUnblocked)
 				})
 			})
 		}),

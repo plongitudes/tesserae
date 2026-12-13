@@ -220,12 +220,40 @@ or not. F is any key of the issue object, as --json prints it.
 				if len(issues) == 1 {
 					result = issues[0]
 				}
+				if a.json {
+					return a.print(result, nil)
+				}
+				// The long form of each (display.md, "Forms"). What an
+				// issue refers to is read once, however many of them name
+				// it, and an issue being shown is already read.
+				seen := map[string]tracker.Issue{}
+				for _, issue := range issues {
+					seen[issue.ID] = issue
+				}
+				look := func(id string) (tracker.Issue, error) {
+					if issue, ok := seen[id]; ok {
+						return issue, nil
+					}
+					issue, err := tr.Get(ctx, id)
+					if err == nil {
+						seen[id] = issue
+					}
+					return issue, err
+				}
+				var lines []string
+				for i, issue := range issues {
+					long, err := a.long(issue, look)
+					if err != nil {
+						return err
+					}
+					if i > 0 {
+						lines = append(lines, "")
+					}
+					lines = append(lines, a.view.Long(long, a.width())...)
+				}
 				return a.print(result, func(w io.Writer) {
-					for i, issue := range issues {
-						if i > 0 {
-							fmt.Fprintln(w)
-						}
-						writeDetail(w, issue, a.colour())
+					for _, line := range lines {
+						fmt.Fprintln(w, line)
 					}
 				})
 			})
@@ -345,7 +373,7 @@ given. It needs at least one of them, and does not apply to --title.`,
 				if err != nil {
 					return err
 				}
-				return a.print(issue, func(w io.Writer) { writeLine(w, issue) })
+				return a.print(issue, func(w io.Writer) { a.writeLine(w, issue) })
 			})
 		}),
 	}

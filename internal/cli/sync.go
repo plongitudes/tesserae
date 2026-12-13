@@ -116,18 +116,18 @@ it; until then "pushed" counts what the branch carries.`,
 			}
 			return a.print(out, func(w io.Writer) {
 				if added != "" {
-					fmt.Fprintf(w, "added remote origin %s from %s\n", added, remoteEnv)
+					fmt.Fprintln(w, a.words("added remote origin %s from %s", added, remoteEnv))
 				}
 				if res.Initialized {
-					fmt.Fprintln(w, initialisedLine(path, res.Prefix))
+					fmt.Fprintln(w, a.words("%s", initialisedLine(path, res.Prefix)))
 				}
 				for _, r := range res.Resolved {
-					fmt.Fprintln(a.stderr, resolutionLine(r))
+					fmt.Fprintln(a.stderr, a.words("%s", resolutionLine(r)))
 				}
 				for _, in := range res.Inboxes {
-					fmt.Fprintln(a.stderr, inboxLine(in))
+					fmt.Fprintln(a.stderr, a.words("%s", inboxLine(in)))
 				}
-				fmt.Fprintln(w, res.Summary())
+				fmt.Fprintln(w, a.words("%s", res.Summary()))
 			})
 		}),
 	}
