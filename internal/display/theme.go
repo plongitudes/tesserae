@@ -154,13 +154,13 @@ func DefaultTheme() Theme {
 			// editors and every diff viewer without a Nerd Font show these as
 			// identical boxes.
 			SetNerdFont: {
-				StatusReady:         "", // nf-fa-circle_o: an empty circle, as ○
-				StatusWaiting:       "", // nf-fa-clock_o: a clock face, as ◷
-				StatusInProgress:    "", // nf-fa-adjust: a half-filled circle, as ◐
-				StatusPendingReview: "", // nf-fa-eye: someone has to look
-				StatusHeld:          "", // nf-fa-pause
-				StatusDone:          "", // nf-fa-check, as ✓
-				StatusOmit:          "", // nf-fa-times, as ×
+				StatusReady:         "\uf10c", // nf-fa-circle_o: an empty circle, as ○
+				StatusWaiting:       "\uf017", // nf-fa-clock_o: a clock face, as ◷
+				StatusInProgress:    "\uf042", // nf-fa-adjust: a half-filled circle, as ◐
+				StatusPendingReview: "\uf06e", // nf-fa-eye: someone has to look
+				StatusHeld:          "\uf04c", // nf-fa-pause
+				StatusDone:          "\uf00c", // nf-fa-check, as ✓
+				StatusOmit:          "\uf00d", // nf-fa-times, as ×
 			},
 		},
 	}
