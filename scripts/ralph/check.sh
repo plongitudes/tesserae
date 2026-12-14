@@ -40,11 +40,11 @@ have_gum=0
 command -v gum >/dev/null 2>&1 && [ -t 2 ] && have_gum=1
 started=$(date +%s)
 stage() { # <name>
-  if [ "$have_gum" -eq 1 ]; then gum style --bold "--- $1" >&2; else echo "--- $1" >&2; fi
+  if [ "$have_gum" -eq 1 ]; then gum style --bold -- "--- $1" >&2; else echo "--- $1" >&2; fi
 }
 elapsed() { # <summary>
   local line="    $1, $(( $(date +%s) - started ))s so far"
-  if [ "$have_gum" -eq 1 ]; then gum style --faint "$line" >&2; else echo "$line" >&2; fi
+  if [ "$have_gum" -eq 1 ]; then gum style --faint -- "$line" >&2; else echo "$line" >&2; fi
 }
 # counting copies a `go test -v` stream into $out and keeps a running count
 # of passed tests on stderr when that is a terminal, rewriting one line.
