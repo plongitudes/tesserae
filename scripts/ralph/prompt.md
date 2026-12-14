@@ -54,6 +54,6 @@ The session-start hook has told you how many issues are ready and when the last 
 ## 4. Finish or abort
 
 - Success: everything in 3 is done and committed, the tree is clean (`git status --porcelain` prints nothing), the issue is done in tess. Print `<promise>DONE</promise>`.
-- Blocked (a locked file looks wrong, the issue needs a dependency or network, the sandbox denies something you need, or you can't make the tests honest): don't commit, and set the issue back to ready (`tess status ID ready`). Write what blocked you, what you tried, and what you recommend as a comment on the issue and as the last thing before the tag, and print `<promise>ABORT</promise>`.
+- Blocked (a locked file looks wrong, the issue needs a dependency or network, the sandbox denies something you need, or you can't make the tests honest): don't commit, and set the issue back to ready (`tess status ID ready`). Park the work you have: `git diff > $RALPH_CACHE/ID-wip.patch`, then `git checkout -- . && git clean -fd` so the tree is clean. Write what blocked you, what you tried, and what you recommend as a comment on the issue, name the patch in it as `$RALPH_CACHE/ID-wip.patch` (never the machine's absolute path; the next iteration applies it with `git apply $RALPH_CACHE/ID-wip.patch`), repeat all that as the last thing before the tag, and print `<promise>ABORT</promise>`.
 
 Print exactly one promise tag, as the last thing you output.

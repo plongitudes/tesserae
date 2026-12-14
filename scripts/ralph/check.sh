@@ -30,7 +30,35 @@ fail() { # <label> <grep pattern>
   exit 1
 }
 
+# --- progress ---------------------------------------------------------------
+# A stage line before each stage and a running count of passed tests, on
+# stderr, so a strict run (ten minutes in the sandbox, most of it the unit
+# tests and the full simulator) is visibly alive; loop 3's read-through took
+# it for hung twice (tess-f82). gum styles the lines when it is on PATH and
+# stderr is a terminal; CI and the sandbox have neither and get them plain.
+have_gum=0
+command -v gum >/dev/null 2>&1 && [ -t 2 ] && have_gum=1
+started=$(date +%s)
+stage() { # <name>
+  if [ "$have_gum" -eq 1 ]; then gum style --bold "--- $1" >&2; else echo "--- $1" >&2; fi
+}
+elapsed() { # <summary>
+  local line="    $1, $(( $(date +%s) - started ))s so far"
+  if [ "$have_gum" -eq 1 ]; then gum style --faint "$line" >&2; else echo "$line" >&2; fi
+}
+# counting copies a `go test -v` stream into $out and keeps a running count
+# of passed tests on stderr when that is a terminal, rewriting one line.
+counting() {
+  local tty=0
+  [ -t 2 ] && tty=1
+  awk -v tty="$tty" -v out="$out" '
+    { print > out }
+    /^[[:space:]]*--- PASS/ { n++; if (tty && n % 20 == 0) printf("\r    %d passed", n) > "/dev/stderr" }
+    END { close(out); if (tty && n) printf("\r    %d passed\n", n) > "/dev/stderr" }'
+}
+
 # --- formatting, vet, staticcheck, unit tests, build -----------------------------------
+stage "gofmt, go vet, staticcheck"
 unformatted=$(gofmt -l cmd internal acceptance)
 if [ -n "$unformatted" ]; then
   echo "$unformatted"
@@ -40,22 +68,33 @@ fi
 go vet ./... >"$out" 2>&1 || fail "GO VET FAIL" "."
 # staticcheck is a tool dependency in go.mod, so it is in the module cache.
 go tool staticcheck ./... >"$out" 2>&1 || fail "STATICCHECK FAIL" "."
-go test -v -count=1 ./cmd/... ./internal/... >"$out" 2>&1 || fail "GO TESTS FAIL" "^(--- FAIL|FAIL|panic:|.*_test.go:[0-9]+:)"
+elapsed "clean"
+stage "unit tests"
+if ! go test -v -count=1 ./cmd/... ./internal/... 2>&1 | counting; then
+  fail "GO TESTS FAIL" "^(--- FAIL|FAIL|panic:|.*_test.go:[0-9]+:)"
+fi
 # A skipped test means its seam didn't run.
 if grep -E "^[[:space:]]*--- SKIP" "$out"; then
   echo "=== GO TESTS SKIPPED (full log: $out)"
   exit 1
 fi
 unit=$(grep -cE "^[[:space:]]*--- PASS" "$out" || true)
+elapsed "$unit tests passed"
+stage "build"
 mkdir -p bin
 go build -o bin/tess ./cmd/tess >"$out" 2>&1 || fail "GO BUILD FAIL" "."
 
 # --- acceptance (locked suite) --------------------------------------------
 short=(-short)
 [ "$strict" -eq 1 ] && short=()
+if [ "$strict" -eq 1 ]; then
+  stage "acceptance: scripts, scenarios, the simulator in full (the long stage)"
+else
+  stage "acceptance: scripts, scenarios, 5 random runs"
+fi
 set +e
-go test -v -count=1 "${short[@]}" ./acceptance/... >"$out" 2>&1
-acc_status=$?
+go test -v -count=1 "${short[@]}" ./acceptance/... 2>&1 | counting
+acc_status=${PIPESTATUS[0]}
 set -e
 if ! grep -qE "^[[:space:]]*--- (PASS|FAIL): TestAcceptance/" "$out"; then
   # It didn't even run (compile error in the package under test, usually).
@@ -76,5 +115,6 @@ if [ "$strict" -eq 1 ] && [ "$acc_status" -ne 0 ]; then
   exit 1
 fi
 
+elapsed "acceptance done"
 rm -f "$out"
 echo "=== ALL CHECKS PASS"
