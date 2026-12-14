@@ -122,10 +122,10 @@ it; until then "pushed" counts what the branch carries.`,
 					fmt.Fprintln(w, a.words("%s", initialisedLine(path, res.Prefix)))
 				}
 				for _, r := range res.Resolved {
-					fmt.Fprintln(a.stderr, a.words("%s", resolutionLine(r)))
+					fmt.Fprintln(a.stderr, a.errWords("%s", resolutionLine(r)))
 				}
 				for _, in := range res.Inboxes {
-					fmt.Fprintln(a.stderr, a.words("%s", inboxLine(in)))
+					fmt.Fprintln(a.stderr, a.errWords("%s", inboxLine(in)))
 				}
 				fmt.Fprintln(w, a.words("%s", res.Summary()))
 			})

@@ -1,0 +1,30 @@
+# The symbol set (loop 3, display.md "Theme"): one glyph per status, no emoji.
+
+exec git init -q .
+exec tess init --prefix t
+env XDG_CONFIG_HOME=$WORK/xdg
+env TESS_NOW=2026-01-01T00:00:01Z
+capture EPIC -- tess create 'Auth overhaul' -t epic -p 1 --json
+env TESS_NOW=2026-01-01T00:00:02Z
+capture R1 -- tess create 'Add token refresh' --parent $EPIC -p 1 -l auth -l ui -a alice --json
+env TESS_NOW=2026-01-01T00:00:03Z
+capture R2 -- tess create 'Rotate signing keys' --parent $EPIC -p 2 -t bug --json
+env TESS_NOW=2026-01-01T00:00:04Z
+capture TOP -- tess create 'Fix README typo' -p 0 -t chore --json
+exec tess link $R2 blocks $TOP --json
+
+exec tess status $R2 in-progress --json
+exec tess status $R1 in-progress --json
+exec tess status $R1 pending-review --json
+exec tess list
+stdout '^◐ '$R2
+stdout '^≈ '$R1
+exec tess status $R1 held -r 'waiting on legal' --json
+exec tess list
+stdout '^⊝ '$R1
+exec tess status $R1 done --json
+exec tess status $R2 omit -r 'superseded' --json
+exec tess list --all
+stdout '^✓ '$R1
+stdout '^× '$R2
+stdout '^○ '$TOP

@@ -24,3 +24,9 @@ func (a *app) writeLine(w io.Writer, issue tracker.Issue) {
 func (a *app) words(format string, args ...any) string {
 	return a.view.Styler.Render(display.RoleText, fmt.Sprintf(format, args...))
 }
+
+// errWords is words for a line that goes to stderr, styled by stderr's own
+// terminal (display.md, "Colour on and off").
+func (a *app) errWords(format string, args ...any) string {
+	return a.errs.Render(display.RoleText, fmt.Sprintf(format, args...))
+}

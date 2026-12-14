@@ -49,16 +49,16 @@ func TestRolesAreListedOnceAndAllThemed(t *testing.T) {
 	for _, want := range []Role{
 		"text", "dim",
 		"status.ready", "status.waiting", "status.in-progress", "status.pending-review", "status.held", "status.done", "status.omit",
-		"priority.0", "title.workable", "title.unworkable", "type", "label", "heading", "field", "body", "meta", "context", "prefix",
-		"ok", "info", "warn", "fail", "fix",
+		"priority.0", "title.workable", "title.unworkable", "type", "label", "heading", "field", "body", "meta", "context",
+		"ok", "info", "warn", "fail", "fix", "diff.removed", "diff.added",
 		"selection", "selection.unfocused", "frame.focused", "frame.unfocused", "match", "hint",
 	} {
 		if !seen[want] {
 			t.Errorf("role %q of display.md is missing", want)
 		}
 	}
-	if len(Roles) != 31 {
-		t.Errorf("%d roles, display.md names 31", len(Roles))
+	if len(Roles) != 32 {
+		t.Errorf("%d roles, display.md names 32", len(Roles))
 	}
 }
 
@@ -85,8 +85,9 @@ func TestBuiltInLooks(t *testing.T) {
 		RoleStatusDone: "default", RoleStatusOmit: "default",
 		RolePriority0: "red", RoleTitleWorkable: "default", RoleTitleUnworkable: "faint",
 		RoleType: "faint", RoleLabel: "faint", RoleHeading: "default", RoleField: "faint",
-		RoleBody: "default", RoleMeta: "faint", RoleContext: "faint", RolePrefix: "faint",
+		RoleBody: "default", RoleMeta: "faint", RoleContext: "faint",
 		RoleOK: "green", RoleInfo: "blue", RoleWarn: "yellow", RoleFail: "red", RoleFix: "faint",
+		RoleDiffRemoved: "red", RoleDiffAdded: "green",
 	}
 	theme := DefaultTheme()
 	for role, name := range want {
@@ -161,7 +162,7 @@ func TestFaintWhereTheDesignPutsIt(t *testing.T) {
 	s := NewStyler(DefaultTheme(), ModeAlways)
 	faint := func(r Role) bool { return slices.Contains(attrs(s.Render(r, "x")), "2") }
 
-	for _, r := range []Role{RoleDim, RoleTitleUnworkable, RoleType, RoleLabel, RoleField, RoleMeta, RoleContext, RolePrefix, RoleFix} {
+	for _, r := range []Role{RoleDim, RoleTitleUnworkable, RoleType, RoleLabel, RoleField, RoleMeta, RoleContext, RoleFix} {
 		if !faint(r) {
 			t.Errorf("%s should be faint", r)
 		}

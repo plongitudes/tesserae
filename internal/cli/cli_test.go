@@ -548,7 +548,8 @@ func TestUsageErrorShowsTheFormItIsAbout(t *testing.T) {
 
 // What tess prints that is not a list or an issue goes through the roles
 // too: --color=always adds escape sequences and nothing else, never leaves
-// none, and an error is the word and never a symbol or a colour.
+// none, and an error is the word `error:`, in the fail role, and never a
+// symbol; its hint is in the fix role (display.md, "Colour on and off").
 func TestTheRemainingOutputUnderColorFlags(t *testing.T) {
 	p := newProject(t)
 	styled := tess(t, "status", p.chore, "held", "-r", "later", "--color=always")
@@ -563,7 +564,14 @@ func TestTheRemainingOutputUnderColorFlags(t *testing.T) {
 		t.Errorf("the orientation under --color=always:\n%q", r.stdout)
 	}
 	r := tess(t, "show", "nothing-here", "--color=always")
-	if r.code != 1 || !strings.HasPrefix(r.stderr, "error: ") || strings.Contains(r.stderr, "\x1b") {
+	const red = "\x1b[31m"
+	if r.code != 1 || !strings.HasPrefix(r.stderr, red+"error:"+reset+" no issue matches") || !strings.Contains(r.stderr, "\n"+faint+"hint:"+reset+" ") {
 		t.Errorf("an error under --color=always: %d %q", r.code, r.stderr)
+	}
+	if plain := tess(t, "show", "nothing-here", "--color=never"); plain.stderr != unstyled(r.stderr) {
+		t.Errorf("an error under --color=never: %q", plain.stderr)
+	}
+	if j := tess(t, "show", "nothing-here", "--color=always", "--json"); strings.Contains(j.stderr, "\x1b") {
+		t.Errorf("an error under --json --color=always is styled: %q", j.stderr)
 	}
 }

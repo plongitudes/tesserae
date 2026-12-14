@@ -1,0 +1,54 @@
+# --color and the environment (loop 3, display.md "Colour on and off").
+
+exec git init -q .
+exec tess init --prefix t
+env XDG_CONFIG_HOME=$WORK/xdg
+env TESS_NOW=2026-01-01T00:00:01Z
+capture EPIC -- tess create 'Auth overhaul' -t epic -p 1 --json
+env TESS_NOW=2026-01-01T00:00:02Z
+capture R1 -- tess create 'Add token refresh' --parent $EPIC -p 1 -l auth -l ui -a alice --json
+env TESS_NOW=2026-01-01T00:00:03Z
+capture R2 -- tess create 'Rotate signing keys' --parent $EPIC -p 2 -t bug --json
+env TESS_NOW=2026-01-01T00:00:04Z
+capture TOP -- tess create 'Fix README typo' -p 0 -t chore --json
+exec tess link $R2 blocks $TOP --json
+
+# --color: off a terminal nothing is styled unless asked; always styles even a pipe; never strips everything.
+exec tess list
+! stdout '\x1b'
+exec tess list --color=always
+stdout '\x1b\['
+exec tess list --color=never
+! stdout '\x1b'
+exec tess list --color=always --json
+! stdout '\x1b'
+exec tess show $TOP --color=always
+stdout '\x1b\['
+! exec tess list --color=sometimes
+stderr '^error: '
+! exec tess list --color=sometimes --json
+json stderr .error.code invalid_argument
+
+# The environment: CLICOLOR_FORCE forces, NO_COLOR forbids, the flag beats both.
+env CLICOLOR_FORCE=1
+exec tess list
+stdout '\x1b\['
+exec tess list --color=never
+! stdout '\x1b'
+env CLICOLOR_FORCE=
+env NO_COLOR=1
+exec tess list
+! stdout '\x1b'
+exec tess list --color=always
+stdout '\x1b\['
+env NO_COLOR=
+
+# stderr follows the flag too: always styles an error, never and --json do not.
+! exec tess show nope --color=always
+stderr '\x1b\['
+stderr 'error:'
+! exec tess show nope --color=never
+! stderr '\x1b'
+! exec tess show nope --color=always --json
+! stderr '\x1b'
+json stderr .error.code not_found

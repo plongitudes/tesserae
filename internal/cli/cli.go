@@ -44,6 +44,9 @@ type app struct {
 
 	// How this run shows issues, set once by setUpDisplay (display.go).
 	view display.Renderer
+	// errs styles what goes to stderr, by stderr's own terminal (display.md,
+	// "Colour on and off"); set with view.
+	errs display.Styler
 	// columns stands in for the terminal's width when it is set; the tests
 	// set it, having no terminal to ask.
 	columns int
@@ -61,6 +64,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 func (a *app) run(args []string) int {
 	// Until the command line is read: a parse error is printed without it.
 	a.view = plainView()
+	a.errs = a.view.Styler
 	root := a.rootCommand()
 	root.SetArgs(args)
 	// The command comes back even on an error: the one that was run, or the
@@ -165,11 +169,11 @@ type errorBody struct {
 // about), and where that command's examples are; in the envelope the
 // synopsis is the hint.
 //
-// The lines are in the text role: an error is the word `error:` and never a
-// symbol or a colour (acceptance/README.md, "Loop 3"). The fail role was
-// considered for the word and left to doctor, whose level it is in
-// display.md; and whether to style was decided by looking at stdout, which
-// says nothing about where stderr goes.
+// The word `error:` is in the fail role, the one alarm hue (display.md,
+// principle 4), and `hint:` in the fix role as doctor's `fix:` is; the
+// message is text, and never a symbol (acceptance/README.md, "Loop 3").
+// Whether to style is stderr's own decision (a.errs): until 2026-12-13 it was
+// read off stdout, which says nothing about where stderr goes.
 func (a *app) printError(err error, cmd *cobra.Command, asJSON bool) {
 	refusal, commandLine := classify(err)
 	var lines []string
@@ -189,10 +193,10 @@ func (a *app) printError(err error, cmd *cobra.Command, asJSON bool) {
 		}
 		writeJSON(a.stderr, envelope{body})
 	case commandLine:
-		fmt.Fprintln(a.stderr, a.words("error: %s\nusage: %s\nrun '%s --help' for examples",
+		fmt.Fprintln(a.stderr, a.errs.Render(display.RoleFail, "error:")+" "+a.errWords("%s\nusage: %s\nrun '%s --help' for examples",
 			refusal.Message, strings.Join(lines, "\n   or: "), cmd.CommandPath()))
 	default:
-		fmt.Fprintln(a.stderr, a.words("error: %s", refusal.Message))
+		fmt.Fprintln(a.stderr, a.errs.Render(display.RoleFail, "error:")+" "+a.errWords("%s", refusal.Message))
 		// An import lists what is wrong, one line each, between the error
 		// and the hint; a single problem is already the message.
 		if len(refusal.Problems) > 1 {
@@ -201,11 +205,11 @@ func (a *app) printError(err error, cmd *cobra.Command, asJSON bool) {
 				if p.Issue != "" {
 					where += " " + p.Issue
 				}
-				fmt.Fprintln(a.stderr, a.words("  %s: %s", where, p.Message))
+				fmt.Fprintln(a.stderr, a.errWords("  %s: %s", where, p.Message))
 			}
 		}
 		if refusal.Hint != "" {
-			fmt.Fprintln(a.stderr, a.words("hint: %s", refusal.Hint))
+			fmt.Fprintln(a.stderr, a.errs.Render(display.RoleFix, "hint:")+" "+a.errWords("%s", refusal.Hint))
 		}
 	}
 }

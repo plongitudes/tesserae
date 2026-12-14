@@ -49,8 +49,13 @@ func (a *app) setUpDisplay() error {
 	if err != nil {
 		return usage("%s", err)
 	}
+	// stderr follows the same flag, environment and file, with its own
+	// terminal test: an error in a terminal is coloured while one into a
+	// pipe or a log is plain, whatever stdout is (display.md, "Colour on
+	// and off", 2026-12-13).
+	errMode, _ := display.Resolve(a.color, os.Getenv, string(cfg.Color), isTerminal(a.stderr))
 	if a.json {
-		mode = display.ModeNever
+		mode, errMode = display.ModeNever, display.ModeNever
 	}
 	set := cfg.Symbols
 	if set == "" {
@@ -58,6 +63,7 @@ func (a *app) setUpDisplay() error {
 	}
 	theme := display.DefaultTheme()
 	a.view = display.Renderer{Styler: display.NewStyler(theme, mode), Theme: theme, Set: set}
+	a.errs = display.NewStyler(theme, errMode)
 	return nil
 }
 
@@ -104,5 +110,9 @@ func shown(issue tracker.Issue) display.Issue {
 	if issue.Assignee != nil {
 		d.Assignee = *issue.Assignee
 	}
+	if issue.Owner != nil {
+		d.Owner = *issue.Owner
+	}
+	d.Retired = issue.RetiredAt
 	return d
 }

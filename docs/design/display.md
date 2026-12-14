@@ -19,7 +19,7 @@ Content roles, used by the CLI now:
 |---|---|---|
 | `text` | the text | default foreground |
 | `dim` | the text | faint |
-| `status.ready` `status.waiting` `status.in-progress` `status.pending-review` `status.held` `status.done` `status.omit` | the status symbol, or the status word in long form | green, yellow, cyan, magenta, blue, faint, faint |
+| `status.ready` `status.waiting` `status.in-progress` `status.pending-review` `status.held` `status.done` `status.omit` | the status symbol, or the status word in long form | green, yellow, cyan, magenta, blue, default foreground, default foreground |
 | `priority.0` | the `P0` token | red |
 | `title.workable` | the symbol beside it | default foreground |
 | `title.unworkable` | the symbol beside it | faint |
@@ -30,11 +30,11 @@ Content roles, used by the CLI now:
 | `body` | position | default foreground |
 | `meta` | position | faint |
 | `context` | position (an ancestor header in a tree) | faint |
-| `prefix` | the characters | faint |
 | `ok` `info` `warn` `fail` | the level word in doctor output | green, blue, yellow, red |
-| `fix` | the `fix:` prefix | faint |
+| `fix` | the `fix:` and `hint:` prefixes | faint |
+| `diff.removed` `diff.added` | the `[-…-]` and `{+…+}` markers of a word diff in `show --history` | red, green |
 
-Priorities other than P0 have no role: the token is `text`. Chrome roles, reserved now so a theme stays valid when the TUI arrives, unused by the CLI: `selection`, `selection.unfocused`, `frame.focused`, `frame.unfocused`, `match`, `hint`.
+Priorities other than P0 have no role: the token is `text`. `status.done` and `status.omit` were faint in the first draft; loop 3 found that at odds with principle 3 and the table now follows the principle (tess-d5i, 2026-12-13). A `prefix` role that dimmed the ID's prefix inside a long form went the same way: the ID is whole and full strength wherever it appears. The diff roles were added the same day: a word diff had borrowed `fail` and `ok`, and a role names a meaning, so a theme can give a diff its own colours. Chrome roles, reserved now so a theme stays valid when the TUI arrives, unused by the CLI: `selection`, `selection.unfocused`, `frame.focused`, `frame.unfocused`, `match`, `hint`.
 
 ## Theme
 
@@ -56,7 +56,7 @@ Why these: none has the Unicode Emoji property, so no terminal substitutes a col
 
 ## Forms
 
-**Short**: the symbol and the ID. `○ tess-mr0`. Used wherever an issue is referred to inside another issue's display (parent, blockers, children). Inside a long form the prefix is `prefix`, dim, since it repeats on every line.
+**Short**: the symbol and the ID. `○ tess-mr0`. Used wherever an issue is referred to inside another issue's display (parent, blockers, children). The ID is never dimmed, prefix included (principle 3).
 
 **Medium**: one line, columns in this order: symbol, ID, `P<n>`, type, title, labels. Fixed, narrow columns first; the one flexible column; decoration last. Labels after the title is what every peer but beads does. Type is a word (`task`, `bug`, `feat`, `epic`, `chore`), dim, never hidden, so plain output stays unambiguous. Column widths come from every row in the list, so nothing shifts between rows. Rows are grouped under ancestor headers (`context`) when the list is a tree ([cli.md](cli.md), "Output").
 
@@ -66,7 +66,7 @@ Why these: none has the Unicode Emoji property, so no terminal substitutes a col
 ⊝ tess-i9s  P3  feat   Real man pages                                       docs
 ```
 
-**Long**: a headline, the title, the fields that have a value, then the sections. The headline is the medium row's fixed columns, `<symbol> <id>  P<n>  <type>`, with `held: <reason>` appended when the issue is held with a reason. The title is on its own line in its workability colour. Then, as `field` keys with aligned values, only when non-empty: parent, assignee, labels, due, blocked by, blocks, children, related, discovered from, created, updated; lists of issues are in short form, wrapped by whole item so a symbol never parts from its ID. Then the texts that are set (`Description`, `Design`, `Acceptance`, `Notes`), `Comments` as `show` prints them today, and `Tree` (the children in medium form) when there are children; each section is a `heading` line with no colon, its content indented two spaces. Every peer converged on headline-then-non-empty-fields; a fourteen-row table with `none` in half the rows was the earlier plan.
+**Long**: a headline, the title, the fields that have a value, then the sections. The headline is the medium row's fixed columns, `<symbol> <id>  P<n>  <type>`, with `held: <reason>` or `omit: <reason>` appended when the issue is held or omitted with a reason (ADR-0018 requires one, so a person must be able to read it). The title is on its own line in its workability colour. Then, as `field` keys with aligned values, every stored field that has a value and nothing else: parent, owner, assignee, labels, due, blocked by, blocks, children, related, discovered from, discovered, created, updated, retired; lists of issues are in short form, wrapped by whole item so a symbol never parts from its ID. The word `blocked` and the status a hold replaced are not fields: the waiting symbol carries the first and the history the second (tess-eu0, 2026-12-13). Then the texts that are set (`Description`, `Design`, `Acceptance`, `Notes`), `Comments` as `show` prints them today, and `Tree` (the children in medium form) when there are children; with `--tree` the children are nested with theirs. Blockers are the `blocked by` field and never rows of the Tree: repeating each blocker's chain under every dependant ran an epic's tree to ninety lines (tess-9ko, 2026-12-13). Each section is a `heading` line with no colon, its content indented two spaces. Every peer converged on headline-then-non-empty-fields; a fourteen-row table with `none` in half the rows was the earlier plan.
 
 ```
 ⊝ tess-i9s  P3  feat  held: waiting on the ADR-0020 decision
@@ -79,15 +79,15 @@ created     2026-12-09T06:53:35Z by claude:ea365d5c
 
 ## Width
 
-On a TTY the width is the terminal's, 80 when it cannot be read. The title takes what the fixed columns leave, with a floor of 20 cells, and is cut with `…`; when the floor cannot be met the labels column is dropped before the title shrinks further. Off a TTY nothing is truncated and no width applies: an agent reading `tess ready` through a pipe sees whole titles (gh's rule).
+On a TTY the width is the terminal's, 80 when it cannot be read. The title takes what the fixed columns leave, with a floor of 20 cells, and is cut with `…`; when the floor cannot be met the labels column is dropped, and the floor holds even then, so on a very narrow terminal a row may run past the edge rather than lose its title. When a labels column follows, the title column is padded to the widest title in the list, not to the terminal's edge. Off a TTY nothing is truncated and no width applies: an agent reading `tess ready` through a pipe sees whole titles (gh's rule).
 
 ## Colour on and off
 
-`--color=auto|never|always` is a global flag; the convention is ripgrep's, eza's and fd's. `auto`, the default, styles when stdout is a terminal and `NO_COLOR` is unset or empty; a non-empty `CLICOLOR_FORCE` makes it `always`. `never` strips every attribute, bold and faint included, so plain means plain. `--json` is never styled. Precedence: the flag, then the environment, then the user config file, then the default.
+`--color=auto|never|always` is a global flag; the convention is ripgrep's, eza's and fd's. `auto`, the default, styles when stdout is a terminal and `NO_COLOR` is unset or empty; a non-empty `CLICOLOR_FORCE` makes it `always`. `never` strips every attribute, bold and faint included, so plain means plain. `--json` is never styled. Precedence: the flag, then the environment, then the user config file, then the default. stderr is styled by the same rules with its own terminal test: an error in a terminal has `error:` in the `fail` role and `hint:` in the `fix` role, while an error into a pipe or a log is plain whatever stdout is, and `--json` leaves both streams unstyled (2026-12-13; stdout was the only test in the first build, which said nothing about where stderr went).
 
 ## User config
 
-Display preferences are a person's, not a repository's, so they live outside the database (whose `config` table travels with sync) in `$XDG_CONFIG_HOME/tess/config.json`, else `~/.config/tess/config.json` on Unix and macOS and `%AppData%\tess\config.json` on Windows (gh's rule). JSON because the standard library reads it, because `.claude/settings.json` means the same person already edits JSON for this repository, and because a theme file's shape is nested. Keys: `display.color` (`auto`, `never`, `always`) and `display.symbols` (`unicode`, `ascii`, `nerd-font`). The file is edited by hand in v1; `tess doctor` reports its path, whether it was read, and the first line it could not parse. A `tess config` command is a follow-up issue under tess-xza.
+Display preferences are a person's, not a repository's, so they live outside the database (whose `config` table travels with sync) in `$XDG_CONFIG_HOME/tess/config.json`, else `~/.config/tess/config.json` on Unix and macOS and `%AppData%\tess\config.json` on Windows (gh's rule). JSON because the standard library reads it, because `.claude/settings.json` means the same person already edits JSON for this repository, and because a theme file's shape is nested. Keys: `display.color` (`auto`, `never`, `always`) and `display.symbols` (`unicode`, `ascii`, `nerd-font`). The file is edited by hand in v1; `tess doctor` reports its path, whether it was read, and the first line it could not parse. One bad key, or a value that is null or not a string, makes the whole file count as absent: the defaults apply and only doctor says why. Doctor's checks after `repository` do not run outside a git repository, the config check among them; running doctor from outside a repository to check the file is not supported. A `tess config` command is a follow-up issue under tess-xza.
 
 ```json
 { "display": { "color": "auto", "symbols": "nerd-font" } }
@@ -95,7 +95,7 @@ Display preferences are a person's, not a repository's, so they live outside the
 
 ## Dependencies
 
-Rendering goes through Lip Gloss v2 (styles shared with the TUI), `colorprofile` (TTY, `NO_COLOR`, `CLICOLOR_FORCE`) and `x/ansi` (width, wrap, truncate), recorded as an amendment to [ADR-0020](../adr/0020-v1-dependencies.md). Lip Gloss's background query and adaptive colours are not used (principle 5).
+Rendering goes through Lip Gloss v2 (styles shared with the TUI), `x/ansi` (strip, width, wrap, truncate) and `x/term` (the terminal's size), recorded as an amendment to [ADR-0020](../adr/0020-v1-dependencies.md). `colorprofile` arrives with Lip Gloss and is not called: it reads `NO_COLOR` and `CLICOLOR_FORCE` as booleans and keeps bold and faint under `NO_COLOR`, which is not this contract, so the environment is read by hand (loop 3, tess-cr6). Lip Gloss's background query and adaptive colours are not used (principle 5).
 
 ## Deferred
 

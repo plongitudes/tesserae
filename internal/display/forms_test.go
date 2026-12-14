@@ -427,13 +427,13 @@ func TestLongFormRoles(t *testing.T) {
 			t.Errorf("line %d: bold is %v, want %v: %q", i, bold(line), want, line)
 		}
 	}
-	// The headline's ID is whole and full strength; a reference's prefix is
-	// the prefix role, since it repeats on every line.
-	if strings.Contains(lines[0], r.Styler.Render(RolePrefix, "t-")) {
-		t.Errorf("the headline's prefix is dim: %q", lines[0])
+	// Principle 3: the ID is whole and full strength, in the headline and in
+	// a reference alike (the prefix was dim in a reference until tess-d5i).
+	if !strings.Contains(lines[0], r.Styler.Render(RoleText, "t-7kq")) {
+		t.Errorf("the headline's ID is not whole in the text role: %q", lines[0])
 	}
-	if want := r.Styler.Render(RolePrefix, "t-") + "abc"; !strings.Contains(lines[3], want) {
-		t.Errorf("a reference's prefix is not in the prefix role: %q", lines[3])
+	if !strings.Contains(lines[3], r.Styler.Render(RoleText, "t-abc")) {
+		t.Errorf("a reference's ID is not whole in the text role: %q", lines[3])
 	}
 	if !strings.HasPrefix(lines[3], r.Styler.Render(RoleField, "parent")) {
 		t.Errorf("a key is not in the field role: %q", lines[3])

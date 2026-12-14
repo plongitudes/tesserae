@@ -1,0 +1,88 @@
+# The long form (loop 3, display.md "Forms"): headline, title, fields with a value, sections, Tree.
+
+exec git init -q .
+exec tess init --prefix t
+env XDG_CONFIG_HOME=$WORK/xdg
+env TESS_NOW=2026-01-01T00:00:01Z
+capture EPIC -- tess create 'Auth overhaul' -t epic -p 1 --json
+env TESS_NOW=2026-01-01T00:00:02Z
+capture R1 -- tess create 'Add token refresh' --parent $EPIC -p 1 -l auth -l ui -a alice --json
+env TESS_NOW=2026-01-01T00:00:03Z
+capture R2 -- tess create 'Rotate signing keys' --parent $EPIC -p 2 -t bug --json
+env TESS_NOW=2026-01-01T00:00:04Z
+capture TOP -- tess create 'Fix README typo' -p 0 -t chore --json
+exec tess link $R2 blocks $TOP --json
+
+# The long form: headline, title, blank line, only the fields with a value.
+exec tess show $R1
+stdout '^○ '$R1'  P1  task$'
+stdout '^Add token refresh$'
+stdout '^parent +◷ '$EPIC'$'
+stdout '^assignee +alice$'
+stdout '^labels +auth, ui$'
+stdout '^created +2026-01-01T00:00:02Z by tester$'
+stdout '^updated +2026-01-01T00:00:02Z$'
+! stdout '^due'
+! stdout '^blocked by'
+! stdout '^status'
+! stdout '^priority'
+! stdout 'none'
+! stdout ' $'
+
+# Blockers and dependants as short references; a held reason in the headline.
+exec tess show $TOP
+stdout '^◷ '$TOP'  P0  chore$'
+stdout '^blocked by +○ '$R2'$'
+exec tess show $R2
+stdout '^blocks +◷ '$TOP'$'
+exec tess status $R1 held -r 'waiting on legal' --json
+exec tess show $R1
+stdout '^⊝ '$R1'  P1  task  held: waiting on legal$'
+
+# Texts are sections with a heading and no colon; children are a Tree of medium rows.
+exec tess update $R1 -d 'Body text' --notes 'A note' --json
+exec tess show $R1
+stdout '^Description$'
+stdout '^  Body text$'
+stdout '^Notes$'
+stdout '^  A note$'
+! stdout 'Description:'
+exec tess show $EPIC
+stdout '^children +⊝ '$R1', ○ '$R2'$'
+stdout '^Tree$'
+stdout '^  ⊝ '$R1'  +P1  +task  +Add token refresh  +auth, ui$'
+stdout '^  ○ '$R2'  +P2  +bug  +Rotate signing keys$'
+
+# Every stored field with a value: owner, discovered, retired; an omit's reason in the headline.
+exec tess update $R2 --owner bob --json
+env TESS_NOW=2026-01-01T00:00:05Z
+capture D1 -- tess create 'Found while rotating' -p 3 --json
+exec tess link $D1 discovered-from $R2 --json
+exec tess show $R2
+stdout '^owner +bob$'
+stdout '^discovered +○ '$D1'$'
+exec tess show $D1
+stdout '^discovered from +○ '$R2'$'
+! stdout '^discovered +○'
+exec tess status $R2 omit -r 'superseded' --json
+exec tess show $R2
+stdout '^× '$R2'  P2  bug  omit: superseded$'
+env TESS_NOW=2026-01-01T00:00:06Z
+exec tess retire $D1 -r 'a test' --json
+exec tess show $D1
+stdout '^retired +2026-01-01T00:00:06Z$'
+! stdout '^owner'
+! stdout 'blocked'
+
+# --tree nests the children and theirs; blockers are the blocked by field, never Tree rows.
+env TESS_NOW=2026-01-01T00:00:07Z
+capture G1 -- tess create 'Refresh tokens on the web' --parent $R1 -p 2 --json
+exec tess show $EPIC --tree
+stdout '^Tree$'
+stdout '^  ⊝ '$R1'  +P1  +task  +Add token refresh  +auth, ui$'
+stdout '^    ◷ '$G1'  +P2  +task  +Refresh tokens on the web$'
+! stdout 'blocks '
+exec tess show $TOP --tree
+stdout '^blocked by +× '$R2'$'
+! stdout '\(blocks'
+! stdout '^  × '$R2

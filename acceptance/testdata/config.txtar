@@ -1,0 +1,68 @@
+# The user config file and doctor's config check (loop 3, display.md "User config").
+
+exec git init -q .
+exec tess init --prefix t
+env XDG_CONFIG_HOME=$WORK/xdg
+env TESS_NOW=2026-01-01T00:00:01Z
+capture EPIC -- tess create 'Auth overhaul' -t epic -p 1 --json
+env TESS_NOW=2026-01-01T00:00:02Z
+capture R1 -- tess create 'Add token refresh' --parent $EPIC -p 1 -l auth -l ui -a alice --json
+env TESS_NOW=2026-01-01T00:00:03Z
+capture R2 -- tess create 'Rotate signing keys' --parent $EPIC -p 2 -t bug --json
+env TESS_NOW=2026-01-01T00:00:04Z
+capture TOP -- tess create 'Fix README typo' -p 0 -t chore --json
+exec tess link $R2 blocks $TOP --json
+exec tess status $R1 done --json
+exec tess status $R2 omit -r 'superseded' --json
+
+# The config file: colour and the symbol set; the flag and the environment beat it.
+mkdir $WORK/xdg/tess
+cp config.json $WORK/xdg/tess/config.json
+exec tess list
+stdout '\x1b\['
+exec tess list --color=never
+stdout '^o '$TOP'  +P0  +chore  +Fix README typo$'
+stdout '^o '$EPIC
+! stdout '\x1b'
+exec tess list --all --color=never
+stdout '^x '$R1
+stdout '^- '$R2
+env NO_COLOR=1
+exec tess list
+! stdout '\x1b'
+env NO_COLOR=
+exec tess doctor --json
+json stdout .[8].check config
+json stdout .[8].level ok
+exec tess doctor --color=never
+stdout '^ok +config +.*config\.json$'
+
+# A file that cannot be used counts as absent, and doctor says why.
+cp bad.json $WORK/xdg/tess/config.json
+exec tess list
+! stdout '\x1b'
+stdout '^○ '
+exec tess doctor --json
+json stdout .[8].level warn
+exec tess doctor
+stdout '^warn +config'
+stdout 'fix:'
+cp badvalue.json $WORK/xdg/tess/config.json
+exec tess list
+stdout '^○ '
+exec tess doctor --json
+json stdout .[8].level warn
+
+# No file at all is a fact, not a problem.
+rm $WORK/xdg/tess/config.json
+exec tess doctor --json
+json stdout .[8].level info
+exec tess doctor
+stdout '^info +config +no file at .*config\.json$'
+
+-- config.json --
+{"display": {"color": "always", "symbols": "ascii"}}
+-- bad.json --
+{"display": {"color": "always",}
+-- badvalue.json --
+{"display": {"symbols": "emoji"}}

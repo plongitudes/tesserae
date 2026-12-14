@@ -451,9 +451,9 @@ func TestShowWithTreeAddsTheNestedNodesBelowTheIssue(t *testing.T) {
 	}
 }
 
-// show --tree: the Tree is everything that hangs off the issue, nested, in
-// medium rows; a blocker says in its note what it blocks.
-func TestPlainShowWithTreeNestsChildrenAndBlockersInTheTree(t *testing.T) {
+// --tree nests the children and theirs under the Tree heading as medium
+// rows; blockers are the `blocked by` field and never rows (tess-9ko).
+func TestPlainShowWithTreeNestsChildrenOnly(t *testing.T) {
 	inInitialisedRepo(t)
 	at(t, 1)
 	root := newID(t, "Root")
@@ -481,13 +481,17 @@ func TestPlainShowWithTreeNestsChildrenAndBlockersInTheTree(t *testing.T) {
 	)...)
 	wantPlain(t, tess(t, "show", root, "--tree"), append(head,
 		"  ◷ "+child+"  P2  task  Child       auth",
-		"    ○ "+blocker+"  P2  bug   Blocker  (blocks "+child+")",
 		"    ◷ "+grand+"  P2  task  Grandchild",
 	)...)
+	// The blocker is named once, as a field, and is not a row.
+	r := tess(t, "show", child, "--tree")
+	if !strings.Contains(r.stdout, "\nblocked by  ○ "+blocker+"\n") || strings.Contains(r.stdout, "  ○ "+blocker+"  ") {
+		t.Errorf("show --tree of a blocked issue:\n%s", r.stdout)
+	}
 
 	// An issue with nothing under it says so.
-	r := tess(t, "show", blocker, "--tree")
-	if !strings.HasSuffix(r.stdout, "\n\nTree\n  no children or blockers\n") {
+	r = tess(t, "show", blocker, "--tree")
+	if !strings.HasSuffix(r.stdout, "\n\nTree\n  no children\n") {
 		t.Errorf("show --tree of a leaf:\n%s", r.stdout)
 	}
 	// The history comes before the Tree, whether or not it has anything in it.

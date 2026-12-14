@@ -27,21 +27,22 @@ type lookup func(id string) (tracker.Issue, error)
 // other issue's medium row; the links themselves carry only IDs.
 //
 // The Tree is the children, one level, whenever there are any. With --tree
-// it is everything that hangs off the issue instead: blockers, then
-// children, nested, and theirs in turn (cli.md, "Output"). A blocker is a
-// row like any other and says in its note what it blocks, which is the row
-// it stands under; before the forms it was marked `blocked by` in front,
-// where the symbol now has to be. An issue asked for with --tree and with
-// nothing under it says so, as it always has: silence would not tell a
+// it is the children nested with theirs (cli.md, "Output"). Blockers were
+// nested too, each saying in a note what it blocked, until 2026-12-13: an
+// epic's tree repeated every blocker's chain under every dependant and ran
+// to ninety lines, and the `blocked by` field already names them (tess-9ko).
+// The JSON tree still carries blocked_by. An issue asked for with --tree and
+// with nothing under it says so, as it always has: silence would not tell a
 // person the flag was heard.
 //
 // With the history, the comments are shown in it, where they fall, and have
 // no section of their own (ADR-0013).
 //
-// The contract's long form has no place for the owner, the retirement time,
-// the issues discovered from this one, the status a hold replaced, the
-// reason of an omit, or the word "blocked"; they are in --json and --field,
-// and no longer in plain output (tess-eu0 asks whether they should be).
+// Every stored field with a value is shown (tess-eu0): the owner, the
+// retirement time and the issues discovered from this one came back on
+// 2026-12-13 after the first long form left them out. The status a hold
+// replaced and the word "blocked" are not stored fields: the history and the
+// waiting symbol carry them, and --json keeps both.
 func (a *app) long(issue tracker.Issue, look lookup) (display.Issue, error) {
 	d := shown(issue)
 	d.Description, d.Design, d.Acceptance, d.Notes = issue.Description, issue.Design, issue.AcceptanceCriteria, issue.Notes
@@ -88,6 +89,7 @@ func (a *app) long(issue tracker.Issue, look lookup) (display.Issue, error) {
 			{&d.Children, links.Children},
 			{&d.Related, links.Related},
 			{&d.DiscoveredFrom, links.DiscoveredFrom},
+			{&d.Discovered, links.Discovered},
 		} {
 			var err error
 			if *list.to, err = refs(list.ids); err != nil {
@@ -107,7 +109,7 @@ func (a *app) long(issue tracker.Issue, look lookup) (display.Issue, error) {
 		if len(rows) == 0 {
 			d.Sections = append(d.Sections, display.Section{
 				Heading: "Tree",
-				Lines:   []string{a.view.Styler.Render(display.RoleMeta, "no children or blockers")},
+				Lines:   []string{a.view.Styler.Render(display.RoleMeta, "no children")},
 			})
 		}
 	case issue.Links != nil:
@@ -133,31 +135,21 @@ func (a *app) long(issue tracker.Issue, look lookup) (display.Issue, error) {
 	return d, nil
 }
 
-// treeRows is what hangs off a node as rows of the medium form: its
-// blockers, each saying what it blocks, then its children, and under each
-// of them its own.
+// treeRows is a node's children as rows of the medium form, and under each
+// of them its own (see long: blockers are a field, not rows).
 func treeRows(node tracker.TreeNode, depth int, look lookup) ([]display.Row, error) {
 	var rows []display.Row
-	under := func(nodes []tracker.TreeNode, note string) error {
-		for _, n := range nodes {
-			issue, err := look(n.ID)
-			if err != nil {
-				return err
-			}
-			rows = append(rows, display.Row{Issue: shown(issue), Depth: depth, Note: note})
-			deeper, err := treeRows(n, depth+1, look)
-			if err != nil {
-				return err
-			}
-			rows = append(rows, deeper...)
+	for _, n := range node.Children {
+		issue, err := look(n.ID)
+		if err != nil {
+			return nil, err
 		}
-		return nil
-	}
-	if err := under(node.BlockedBy, "(blocks "+node.ID+")"); err != nil {
-		return nil, err
-	}
-	if err := under(node.Children, ""); err != nil {
-		return nil, err
+		rows = append(rows, display.Row{Issue: shown(issue), Depth: depth})
+		deeper, err := treeRows(n, depth+1, look)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, deeper...)
 	}
 	return rows, nil
 }
@@ -240,9 +232,9 @@ func writeWordDiff(w io.Writer, spans []textdiff.Span, indent string, style disp
 	for _, s := range spans {
 		switch s.Kind {
 		case textdiff.Removed:
-			b.WriteString(style.Render(display.RoleFail, "[-"+s.Text+"-]"))
+			b.WriteString(style.Render(display.RoleDiffRemoved, "[-"+s.Text+"-]"))
 		case textdiff.Added:
-			b.WriteString(style.Render(display.RoleOK, "{+"+s.Text+"+}"))
+			b.WriteString(style.Render(display.RoleDiffAdded, "{+"+s.Text+"+}"))
 		default:
 			b.WriteString(style.Render(display.RoleText, s.Text))
 		}

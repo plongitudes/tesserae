@@ -40,7 +40,6 @@ const (
 	RoleBody    Role = "body"
 	RoleMeta    Role = "meta"
 	RoleContext Role = "context"
-	RolePrefix  Role = "prefix"
 
 	// The doctor levels, and the fix: line under one.
 	RoleOK   Role = "ok"
@@ -48,6 +47,12 @@ const (
 	RoleWarn Role = "warn"
 	RoleFail Role = "fail"
 	RoleFix  Role = "fix"
+
+	// The runs of a word diff in `show --history`. They borrowed fail and ok
+	// until 2026-12-13; a role names a meaning, so a theme can give a diff
+	// its own colours (display.md, "Roles").
+	RoleDiffRemoved Role = "diff.removed"
+	RoleDiffAdded   Role = "diff.added"
 )
 
 // The chrome roles: reserved so a theme stays valid when the TUI arrives,
@@ -70,8 +75,8 @@ var Roles = []Role{
 	RoleStatusHeld, RoleStatusDone, RoleStatusOmit,
 	RolePriority0,
 	RoleTitleWorkable, RoleTitleUnworkable,
-	RoleType, RoleLabel, RoleHeading, RoleField, RoleBody, RoleMeta, RoleContext, RolePrefix,
-	RoleOK, RoleInfo, RoleWarn, RoleFail, RoleFix,
+	RoleType, RoleLabel, RoleHeading, RoleField, RoleBody, RoleMeta, RoleContext,
+	RoleOK, RoleInfo, RoleWarn, RoleFail, RoleFix, RoleDiffRemoved, RoleDiffAdded,
 	RoleSelection, RoleSelectionUnfocused, RoleFrameFocused, RoleFrameUnfocused, RoleMatch, RoleHint,
 }
 

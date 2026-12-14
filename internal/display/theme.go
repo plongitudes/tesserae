@@ -107,13 +107,15 @@ func DefaultTheme() Theme {
 			RoleBody:    named(ColorDefault),
 			RoleMeta:    named(ColorFaint),
 			RoleContext: named(ColorFaint),
-			RolePrefix:  named(ColorFaint),
 
 			RoleOK:   named("green"),
 			RoleInfo: named("blue"),
 			RoleWarn: named("yellow"),
 			RoleFail: named("red"),
 			RoleFix:  named(ColorFaint),
+
+			RoleDiffRemoved: named("red"),
+			RoleDiffAdded:   named("green"),
 
 			RoleSelection:          named(ColorDefault),
 			RoleSelectionUnfocused: named(ColorDefault),

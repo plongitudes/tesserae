@@ -75,8 +75,11 @@ type Issue struct {
 	// Reason is why the issue is held.
 	Reason   string
 	Labels   []string
+	Owner    string
 	Assignee string
 	Due      *time.Time
+	// Retired is when the issue was retired; nil for a live issue.
+	Retired *time.Time
 
 	Created   time.Time
 	CreatedBy string
@@ -88,6 +91,9 @@ type Issue struct {
 	Children       []Ref
 	Related        []Ref
 	DiscoveredFrom []Ref
+	// Discovered is the reverse of DiscoveredFrom: the issues found while
+	// working on this one.
+	Discovered []Ref
 
 	Description string
 	Design      string
@@ -147,19 +153,11 @@ func (r Renderer) Named(issue Issue) string {
 	return r.Short(Ref{ID: issue.ID, Status: issue.Status}) + " " + r.Styler.Render(titleRole(issue.Status), issue.Title)
 }
 
-// reference is the short form inside a long form, where the prefix repeats
-// on every line and is drawn in the prefix role. Principle 3 says the ID is
-// never dimmed and "Forms" says the prefix is; read together, the part that
-// tells one issue from another stays at full strength, and that is the part
-// after the prefix. The prefix is everything up to the last hyphen, since a
-// prefix may hold hyphens and what follows it never does.
-func (r Renderer) reference(ref Ref) string {
-	prefix, rest := "", ref.ID
-	if i := strings.LastIndex(ref.ID, "-"); i >= 0 {
-		prefix, rest = ref.ID[:i+1], ref.ID[i+1:]
-	}
-	return r.symbol(ref.Status) + " " + r.Styler.Render(RolePrefix, prefix) + r.Styler.Render(RoleText, rest)
-}
+// reference is the short form inside a long form. Until 2026-12-13 it drew
+// the ID's prefix in a faint prefix role, since it repeats on every line;
+// principle 3 says the ID is never dimmed, and the human sided with the
+// principle (tess-d5i), so a reference is the short form and nothing more.
+func (r Renderer) reference(ref Ref) string { return r.Short(ref) }
 
 func priorityToken(p int) string { return fmt.Sprintf("P%d", p) }
 
@@ -362,10 +360,16 @@ func (r Renderer) Long(issue Issue, width int) []string {
 	headline := r.Short(Ref{ID: issue.ID, Status: issue.Status}) + gap +
 		r.Styler.Render(priorityRole(issue.Priority), priorityToken(issue.Priority)) + gap +
 		r.Styler.Render(RoleType, typeWord(issue.Type))
-	if issue.Status == StatusHeld && issue.Reason != "" {
+	if issue.Reason != "" {
 		// The status word of a long form is in the status's role; the reason
-		// is the person's own text.
-		headline += gap + r.Styler.Render(RoleStatusHeld, "held:") + " " + r.Styler.Render(RoleText, issue.Reason)
+		// is the person's own text. Held and omit both require one
+		// (ADR-0018), so both show it (tess-eu0).
+		switch issue.Status {
+		case StatusHeld:
+			headline += gap + r.Styler.Render(RoleStatusHeld, "held:") + " " + r.Styler.Render(RoleText, issue.Reason)
+		case StatusOmit:
+			headline += gap + r.Styler.Render(RoleStatusOmit, "omit:") + " " + r.Styler.Render(RoleText, issue.Reason)
+		}
 	}
 	lines := []string{headline, r.Styler.Render(titleRole(issue.Status), issue.Title)}
 
@@ -402,6 +406,9 @@ func (r Renderer) Long(issue Issue, width int) []string {
 	if issue.Parent != nil {
 		refs("parent", []Ref{*issue.Parent})
 	}
+	// Every stored field with a value, in the order of acceptance/README.md
+	// "The long form" (tess-eu0).
+	text("owner", RoleText, issue.Owner)
 	text("assignee", RoleText, issue.Assignee)
 	text("labels", RoleLabel, labelsText(issue.Labels))
 	if issue.Due != nil {
@@ -412,6 +419,7 @@ func (r Renderer) Long(issue Issue, width int) []string {
 	refs("children", issue.Children)
 	refs("related", issue.Related)
 	refs("discovered from", issue.DiscoveredFrom)
+	refs("discovered", issue.Discovered)
 	if !issue.Created.IsZero() {
 		created := stamp(issue.Created)
 		if issue.CreatedBy != "" {
@@ -421,6 +429,9 @@ func (r Renderer) Long(issue Issue, width int) []string {
 	}
 	if !issue.Updated.IsZero() {
 		text("updated", RoleMeta, stamp(issue.Updated))
+	}
+	if issue.Retired != nil {
+		text("retired", RoleMeta, stamp(*issue.Retired))
 	}
 
 	valueAt := keyW + len(gap)
