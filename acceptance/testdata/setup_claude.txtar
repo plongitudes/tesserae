@@ -18,6 +18,7 @@ grep '^name: tess$' .claude/skills/tess/SKILL.md
 grep '^description: ' .claude/skills/tess/SKILL.md
 grep 'Bash\(tess \*\)' .claude/skills/tess/SKILL.md
 grep 'tess sync' .claude/skills/tess/SKILL.md
+grep 'what was decided, what surprised you' .claude/skills/tess/SKILL.md
 
 # Settings: our hooks and allow rule added, existing content kept.
 json .claude/settings.json .permissions.allow has 'Bash(npm test)'

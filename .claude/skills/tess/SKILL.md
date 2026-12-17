@@ -21,7 +21,7 @@ tess is this repository's issue tracker. The issues are in one database that eve
    - a note as you go: `tess update ID --notes "What I tried" --append` adds a paragraph and keeps what is there
    - a decision or a finding: `tess comment ID "What was decided and why"`
    - stuck on something outside the work: `tess status ID held -r "what it is waiting for"`
-5. Finish: `tess status ID done`, or `tess status ID pending-review` when a human should look first.
+5. Finish: first one comment with what was decided, what surprised you, and what changed from the plan, in a few bullets; the next issue that touches this reads it before the code. Then `tess status ID done`, or `tess status ID pending-review` when a human should look first.
 6. Run `tess sync` when you finish a unit of work, so other machines and sessions see it. Skip this if there's no remote for the repository.
 
 ## Statuses
