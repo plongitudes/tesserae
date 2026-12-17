@@ -85,15 +85,17 @@ mkdir -p bin
 go build -o bin/tess ./cmd/tess >"$out" 2>&1 || fail "GO BUILD FAIL" "."
 
 # --- acceptance (locked suite) --------------------------------------------
-short=(-short)
-[ "$strict" -eq 1 ] && short=()
+# A string, not an array: macOS /bin/bash is 3.2, where set -u treats an
+# empty array as unbound and the acceptance stage never ran on the CI Mac.
+short=-short
+[ "$strict" -eq 1 ] && short=
 if [ "$strict" -eq 1 ]; then
   stage "acceptance: scripts, scenarios, the simulator in full (the long stage)"
 else
   stage "acceptance: scripts, scenarios, 5 random runs"
 fi
 set +e
-go test -v -count=1 "${short[@]}" ./acceptance/... 2>&1 | counting
+go test -v -count=1 ${short:+"$short"} ./acceptance/... 2>&1 | counting
 acc_status=${PIPESTATUS[0]}
 set -e
 if ! grep -qE "^[[:space:]]*--- (PASS|FAIL): TestAcceptance/" "$out"; then
