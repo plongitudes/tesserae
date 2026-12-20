@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -17,10 +19,22 @@ import (
 
 // check is one element of doctor's JSON.
 type check struct {
-	Check  string  `json:"check"`
-	Level  string  `json:"level"`
-	Detail string  `json:"detail"`
-	Fix    *string `json:"fix"`
+	Check    string            `json:"check"`
+	Level    string            `json:"level"`
+	Facts    map[string]string `json:"facts"`
+	Problems []string          `json:"problems"`
+	Fix      *string           `json:"fix"`
+}
+
+// text is everything a check says, facts and problems, for an assertion
+// that looks for a word wherever the check put it.
+func (c check) text() string {
+	var parts []string
+	for name, value := range c.Facts {
+		parts = append(parts, name+": "+value)
+	}
+	sort.Strings(parts)
+	return strings.Join(append(parts, c.Problems...), "; ")
 }
 
 // doctor runs `tess doctor --json` and returns its checks by name, with
@@ -47,9 +61,11 @@ func wantLevel(t *testing.T, checks map[string]check, name, level string) check 
 		t.Fatalf("no %s check in %v", name, checks)
 	}
 	if c.Level != level {
-		t.Errorf("%s is %s (%s), want %s", name, c.Level, c.Detail, level)
+		t.Errorf("%s is %s (%s), want %s", name, c.Level, c.text(), level)
 	}
-	if hasFix := c.Fix != nil; hasFix != (level == "warn" || level == "fail") && name != "remote" && name != "config" {
+	// A warn or fail says what to do; an ok has nothing to do; an info may
+	// have a fix (no remote, no config file, hooks not set up).
+	if hasFix := c.Fix != nil; (!hasFix && (level == "warn" || level == "fail")) || (hasFix && level == "ok") {
 		t.Errorf("%s at %s: fix is %v", name, level, c.Fix)
 	}
 	return c
@@ -106,16 +122,19 @@ func onlyGitOnPath(t *testing.T) {
 	t.Setenv("PATH", bin)
 }
 
-var allChecks = []string{"git", "repository", "database", "prefix", "remote", "sync", "hooks", "other_trackers", "config"}
+var allChecks = []string{"tess", "git", "repository", "database", "prefix", "remote", "sync", "hooks", "other_trackers", "config"}
 
 func TestDoctorOutsideARepositoryStopsAtTheRepositoryCheck(t *testing.T) {
 	inDir(t, isolate(t), "anywhere")
 	checks, names := doctor(t, 1)
-	if strings.Join(names, " ") != "git repository" {
-		t.Fatalf("checks are %v, want git and repository only", names)
+	if strings.Join(names, " ") != "tess git repository" {
+		t.Fatalf("checks are %v, want tess, git and repository only", names)
 	}
-	if c := wantLevel(t, checks, "git", "ok"); !strings.HasPrefix(c.Detail, "git ") {
-		t.Errorf("git detail is %q, want the version", c.Detail)
+	if c := wantLevel(t, checks, "tess", "ok"); !strings.Contains(c.Facts["version"], "(go") {
+		t.Errorf("tess facts are %v, want the version and the toolchain", c.Facts)
+	}
+	if c := wantLevel(t, checks, "git", "ok"); c.Facts["version"] == "" {
+		t.Errorf("git facts are %v, want the version", c.Facts)
 	}
 	wantLevel(t, checks, "repository", "fail")
 }
@@ -128,7 +147,7 @@ func TestDoctorWithoutADatabaseFailsWithTheFix(t *testing.T) {
 		t.Errorf("fix is %v, want tess init", c.Fix)
 	}
 	// What needs the database is skipped; the rest is still checked.
-	if got := strings.Join(names, " "); got != "git repository database remote hooks other_trackers config" {
+	if got := strings.Join(names, " "); got != "tess git repository database remote hooks other_trackers config" {
 		t.Errorf("checks are %q", got)
 	}
 	if exists(filepath.Join(".git", databaseName)) {
@@ -138,7 +157,7 @@ func TestDoctorWithoutADatabaseFailsWithTheFix(t *testing.T) {
 	if r.code != 1 || r.stderr != "" {
 		t.Fatalf("plain: exit %d, stderr %q", r.code, r.stderr)
 	}
-	if !regexp.MustCompile(`(?m)^fail  database .*\n      fix: tess init$`).MatchString(r.stdout) {
+	if !regexp.MustCompile(`(?m)^fail  database        path: .*\n {22}error: no database there\n {22}fix: tess init$`).MatchString(r.stdout) {
 		t.Errorf("plain output:\n%s", r.stdout)
 	}
 }
@@ -151,19 +170,19 @@ func TestDoctorOnAFreshDatabaseIsOkOrInfo(t *testing.T) {
 	if strings.Join(names, " ") != strings.Join(allChecks, " ") {
 		t.Fatalf("checks are %v, want %v", names, allChecks)
 	}
-	if c := wantLevel(t, checks, "repository", "ok"); !strings.HasSuffix(c.Detail, filepath.Join(filepath.Base(dir), ".git")) {
-		t.Errorf("repository detail is %q, want the common directory", c.Detail)
+	if c := wantLevel(t, checks, "repository", "ok"); !strings.HasSuffix(c.Facts["path"], filepath.Join(filepath.Base(dir), ".git")) {
+		t.Errorf("repository facts are %v, want the common directory", c.Facts)
 	}
-	if c := wantLevel(t, checks, "database", "ok"); !strings.Contains(c.Detail, databaseName) ||
-		!strings.Contains(c.Detail, "schema 1") || !strings.HasSuffix(c.Detail, ", 2 issues") {
-		t.Errorf("database detail is %q, want the path, the schema version and the issue count", c.Detail)
+	if c := wantLevel(t, checks, "database", "ok"); !strings.Contains(c.Facts["path"], databaseName) ||
+		c.Facts["schema"] != "1" || c.Facts["issues"] != "2" {
+		t.Errorf("database facts are %v, want the path, the schema version and the issue count", c.Facts)
 	}
-	if c := wantLevel(t, checks, "prefix", "ok"); c.Detail != "t" {
-		t.Errorf("prefix detail is %q", c.Detail)
+	if c := wantLevel(t, checks, "prefix", "ok"); c.Facts["prefix"] != "t" {
+		t.Errorf("prefix facts are %v", c.Facts)
 	}
 	wantLevel(t, checks, "remote", "info")
-	if c := wantLevel(t, checks, "sync", "info"); c.Detail != "never synced" {
-		t.Errorf("sync detail is %q", c.Detail)
+	if c := wantLevel(t, checks, "sync", "info"); c.Facts["last"] != "never" {
+		t.Errorf("sync facts are %v", c.Facts)
 	}
 	wantLevel(t, checks, "hooks", "info")
 	wantLevel(t, checks, "other_trackers", "ok")
@@ -177,18 +196,27 @@ func TestDoctorPlainOutputIsAlignedAsTheContractShows(t *testing.T) {
 		t.Errorf("stderr: %q", r.stderr)
 	}
 	lines := strings.Split(strings.TrimSuffix(r.stdout, "\n"), "\n")
+	// A test binary carries no VCS stamp, so the revision line is there only
+	// when the build has one; the shape is checked without it.
+	lines = slices.DeleteFunc(lines, func(line string) bool { return regexp.MustCompile(`^\s+revision: `).MatchString(line) })
 	want := []string{
-		`^ok    git           git \d`,
-		`^ok    repository    /.*\.git$`,
-		`^ok    database      /.*tess\.db, schema \d+, 0 issues$`,
-		`^ok    prefix        t$`,
-		`^info  remote        no remote configured$`,
-		`^      fix: git remote add origin URL, then tess sync$`,
-		`^info  sync          never synced$`,
-		`^info  hooks         not set up; tess setup claude installs them$`,
-		`^ok    other_trackers  none found$`,
-		`^info  config        no file at /.*config\.json$`,
-		`^      fix: tess config set KEY VALUE writes one; tess config list shows the keys$`,
+		`^ok    tess            version: \S+ \(go\S+\)$`,
+		`^ok    git             version: \d`,
+		`^ok    repository      path: /.*\.git$`,
+		`^ok    database        path: /.*tess\.db$`,
+		`^                      schema: \d+$`,
+		`^                      issues: 0$`,
+		`^ok    prefix          prefix: t$`,
+		`^info  remote          configured: none$`,
+		`^                      fix: git remote add origin URL, then tess sync$`,
+		`^info  sync            last: never$`,
+		`^info  hooks           settings: \.claude/settings\.json$`,
+		`^                      installed: none$`,
+		`^                      fix: tess setup claude$`,
+		`^ok    other_trackers  found: none$`,
+		`^info  config          path: /.*config\.json$`,
+		`^                      file: none$`,
+		`^                      fix: tess config set KEY VALUE writes one; tess config list shows the keys$`,
 	}
 	if len(lines) != len(want) {
 		t.Fatalf("%d lines, want %d:\n%s", len(lines), len(want), r.stdout)
@@ -203,12 +231,12 @@ func TestDoctorPlainOutputIsAlignedAsTheContractShows(t *testing.T) {
 func TestDoctorRemoteIsOkWhenConfiguredAndTestedOnlyWhenAsked(t *testing.T) {
 	root := copies(t, "a")
 	checks, _ := doctor(t, 0)
-	if c := wantLevel(t, checks, "remote", "ok"); !strings.HasPrefix(c.Detail, "origin") {
-		t.Errorf("remote detail is %q, want the remote's name", c.Detail)
+	if c := wantLevel(t, checks, "remote", "ok"); c.Facts["name"] != "origin" || c.Facts["url"] == "" || c.Facts["reachable"] != "" {
+		t.Errorf("remote facts are %v, want the name and URL and nothing about reaching it", c.Facts)
 	}
 	checks, _ = doctor(t, 0, "--remote")
-	if c := wantLevel(t, checks, "remote", "ok"); !strings.Contains(c.Detail, "reachable") {
-		t.Errorf("remote detail is %q, want it to say the remote was reached", c.Detail)
+	if c := wantLevel(t, checks, "remote", "ok"); c.Facts["reachable"] != "yes" {
+		t.Errorf("remote facts are %v, want it to say the remote was reached", c.Facts)
 	}
 
 	gitIn(t, filepath.Join(root, "a"), "remote", "set-url", "origin", filepath.Join(root, "nowhere.git"))
@@ -235,18 +263,18 @@ func TestDoctorSyncSaysWhenAndHowManyIssuesChangedSince(t *testing.T) {
 	must(t, "create", "First")
 	must(t, "sync")
 	checks, _ := doctor(t, 0)
-	if c := wantLevel(t, checks, "sync", "ok"); c.Detail != "last synced 2026-01-01T00:00:00Z, no issues changed since" {
-		t.Errorf("sync detail is %q", c.Detail)
+	if c := wantLevel(t, checks, "sync", "ok"); c.Facts["last"] != "2026-01-01T00:00:00Z" || c.Facts["changed since"] != "none" {
+		t.Errorf("sync facts are %v", c.Facts)
 	}
 	must(t, "create", "Second")
 	checks, _ = doctor(t, 0)
-	if c := wantLevel(t, checks, "sync", "ok"); !strings.HasSuffix(c.Detail, ", 1 issue changed since") {
-		t.Errorf("sync detail is %q", c.Detail)
+	if c := wantLevel(t, checks, "sync", "ok"); c.Facts["changed since"] != "1 issue" {
+		t.Errorf("sync facts are %v", c.Facts)
 	}
 	must(t, "create", "Third")
 	checks, _ = doctor(t, 0)
-	if c := wantLevel(t, checks, "sync", "ok"); !strings.HasSuffix(c.Detail, ", 2 issues changed since") {
-		t.Errorf("sync detail is %q", c.Detail)
+	if c := wantLevel(t, checks, "sync", "ok"); c.Facts["changed since"] != "2 issues" {
+		t.Errorf("sync facts are %v", c.Facts)
 	}
 }
 
@@ -260,8 +288,8 @@ func TestDoctorSyncWarnsAfterAFailedSyncAndNamesTheCode(t *testing.T) {
 	}
 	checks, _ := doctor(t, 0)
 	c := wantLevel(t, checks, "sync", "warn")
-	if !strings.Contains(c.Detail, "remote_not_found") || !strings.Contains(c.Detail, "2026-01-01T00:00:00Z") {
-		t.Errorf("sync detail is %q, want the code and the last sync that worked", c.Detail)
+	if !strings.Contains(c.Facts["last try"], "remote_not_found") || c.Facts["last"] != "2026-01-01T00:00:00Z" {
+		t.Errorf("sync facts are %v, want the code and the last sync that worked", c.Facts)
 	}
 }
 
@@ -273,8 +301,8 @@ func TestDoctorSyncWarnsWhenTheLocalRefIsGone(t *testing.T) {
 	gitIn(t, filepath.Join(root, "a"), "update-ref", "-d", "refs/tess/sync")
 	checks, _ := doctor(t, 0)
 	c := wantLevel(t, checks, "sync", "warn")
-	if !strings.Contains(c.Detail, "2026-01-01T00:00:00Z") || !strings.Contains(c.Detail, "snapshot") {
-		t.Errorf("sync detail is %q, want the last sync and the lost snapshot", c.Detail)
+	if c.Facts["last"] != "2026-01-01T00:00:00Z" || c.Facts["snapshot"] == "" {
+		t.Errorf("sync facts are %v, want the last sync and the lost snapshot", c.Facts)
 	}
 }
 
@@ -289,13 +317,13 @@ func TestDoctorSyncSaysWhenASyncIsRunningNow(t *testing.T) {
 	defer release()
 	checks, _ := doctor(t, 0)
 	c := wantLevel(t, checks, "sync", "ok")
-	if want := fmt.Sprintf("a sync is running now (pid %d, for ", os.Getpid()); !strings.Contains(c.Detail, want) {
-		t.Errorf("sync detail is %q, want it to say %q", c.Detail, want)
+	if want := fmt.Sprintf("a sync is running now (pid %d, for ", os.Getpid()); !strings.Contains(c.Facts["running"], want) {
+		t.Errorf("sync facts are %v, want running to say %q", c.Facts, want)
 	}
 	release()
 	checks, _ = doctor(t, 0)
-	if c := wantLevel(t, checks, "sync", "ok"); strings.Contains(c.Detail, "running") {
-		t.Errorf("sync detail still says a sync is running: %q", c.Detail)
+	if c := wantLevel(t, checks, "sync", "ok"); c.Facts["running"] != "" {
+		t.Errorf("sync facts still say a sync is running: %v", c.Facts)
 	}
 }
 
@@ -326,8 +354,8 @@ func TestDoctorHooksAreOkOnceSetUpAndTessIsOnPath(t *testing.T) {
 	must(t, "setup", "claude")
 	onlyGitOnPath(t)
 	checks, _ := doctor(t, 0)
-	if c := wantLevel(t, checks, "hooks", "warn"); !strings.Contains(c.Detail, "PATH") {
-		t.Errorf("hooks detail is %q, want it to say tess is not on PATH", c.Detail)
+	if c := wantLevel(t, checks, "hooks", "warn"); !strings.Contains(c.Facts["tess"], "PATH") {
+		t.Errorf("hooks facts are %v, want tess to say it is not on PATH", c.Facts)
 	}
 	tessOnPath(t)
 	checks, _ = doctor(t, 0)
@@ -341,8 +369,8 @@ func TestDoctorHooksNameThisBinaryDirectoryWhenNoTessIsOnPath(t *testing.T) {
 	self := thisTess(t)
 	checks, _ := doctor(t, 0)
 	c := wantLevel(t, checks, "hooks", "warn")
-	if !strings.Contains(c.Detail, "PATH") || !strings.Contains(fixText(c), filepath.Dir(self)) {
-		t.Errorf("hooks = %q fix %q, want the directory of the running binary in the fix", c.Detail, fixText(c))
+	if !strings.Contains(c.Facts["tess"], "PATH") || !strings.Contains(fixText(c), filepath.Dir(self)) {
+		t.Errorf("hooks = %v fix %q, want the directory of the running binary in the fix", c.Facts, fixText(c))
 	}
 }
 
@@ -355,8 +383,8 @@ func TestDoctorHooksWarnWhenPathWouldRunADifferentTess(t *testing.T) {
 	t.Setenv("PATH", filepath.Dir(other)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	checks, _ := doctor(t, 0)
 	c := wantLevel(t, checks, "hooks", "warn")
-	if !strings.Contains(c.Detail, other) || !strings.Contains(c.Detail, self) {
-		t.Errorf("hooks detail is %q, want both %s and %s", c.Detail, other, self)
+	if !strings.Contains(c.Facts["tess"], other) || c.Facts["this tess"] != self {
+		t.Errorf("hooks facts are %v, want both %s and %s", c.Facts, other, self)
 	}
 	if !strings.Contains(fixText(c), filepath.Dir(self)) {
 		t.Errorf("fix is %q, want the running binary's directory", fixText(c))
@@ -379,8 +407,8 @@ func TestDoctorReadsTheUserSettingsFromClaudeConfigDir(t *testing.T) {
 	user := filepath.Join(dir, "settings.json")
 	writeFile(t, user, `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"bd prime"}]}]}}`)
 	checks, _ := doctor(t, 0)
-	if c := wantLevel(t, checks, "other_trackers", "warn"); !strings.Contains(c.Detail, "bd prime") || !strings.Contains(c.Detail, user) {
-		t.Errorf("detail is %q, want the file under CLAUDE_CONFIG_DIR", c.Detail)
+	if c := wantLevel(t, checks, "other_trackers", "warn"); !strings.Contains(c.text(), "bd prime") || !strings.Contains(c.text(), user) {
+		t.Errorf("check says %q, want the file under CLAUDE_CONFIG_DIR", c.text())
 	}
 	if got := fileText(t, user); !strings.Contains(got, "bd prime") {
 		t.Errorf("doctor changed the user settings:\n%s", got)
@@ -395,8 +423,8 @@ func TestDoctorReadsTheLocalSettingsToo(t *testing.T) {
 	local := filepath.Join(".claude", "settings.local.json")
 	writeFile(t, local, `{"hooks":{"SessionEnd":[{"hooks":[{"type":"command","command":"beads sync"}]}]}}`)
 	checks, _ := doctor(t, 0)
-	if c := wantLevel(t, checks, "other_trackers", "warn"); !strings.Contains(c.Detail, "beads sync") || !strings.Contains(c.Detail, ".claude/settings.local.json") {
-		t.Errorf("detail is %q, want the local file and the command", c.Detail)
+	if c := wantLevel(t, checks, "other_trackers", "warn"); !strings.Contains(c.text(), "beads sync") || !strings.Contains(c.text(), ".claude/settings.local.json") {
+		t.Errorf("check says %q, want the local file and the command", c.text())
 	}
 	// The local file is personal: the hooks check does not look for tess's hooks there.
 	wantLevel(t, checks, "hooks", "info")
@@ -422,8 +450,8 @@ func TestDoctorNamesAnotherTrackersDirectoryAndHooksAndChangesNothing(t *testing
 		t.Fatal(err)
 	}
 	checks, _ := doctor(t, 0)
-	if c := wantLevel(t, checks, "other_trackers", "warn"); !strings.Contains(c.Detail, ".beads") {
-		t.Errorf("detail is %q, want it to name .beads", c.Detail)
+	if c := wantLevel(t, checks, "other_trackers", "warn"); !strings.Contains(c.text(), ".beads") {
+		t.Errorf("check says %q, want it to name .beads", c.text())
 	}
 	if err := os.Remove(".beads"); err != nil {
 		t.Fatal(err)
@@ -435,9 +463,9 @@ func TestDoctorNamesAnotherTrackersDirectoryAndHooksAndChangesNothing(t *testing
 	}
 	writeFile(t, settingsFile, beads)
 	checks, _ = doctor(t, 0)
-	if c := wantLevel(t, checks, "other_trackers", "warn"); !strings.Contains(c.Detail, "bd sync") ||
-		!strings.Contains(c.Detail, settingsFile) || !strings.Contains(c.Detail, "SessionEnd") {
-		t.Errorf("detail is %q, want the file, the event and the command", c.Detail)
+	if c := wantLevel(t, checks, "other_trackers", "warn"); !strings.Contains(c.text(), "bd sync") ||
+		!strings.Contains(c.text(), settingsFile) || !strings.Contains(c.text(), "SessionEnd") {
+		t.Errorf("check says %q, want the file, the event and the command", c.text())
 	}
 	if got := fileText(t, settingsFile); got != beads {
 		t.Errorf("doctor changed the settings:\n%s", got)
@@ -454,9 +482,9 @@ func TestDoctorNamesAnotherTrackersDirectoryAndHooksAndChangesNothing(t *testing
 	user := filepath.Join(home, "settings.json")
 	writeFile(t, user, `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"/opt/beads/bin/beads prime"}]}]}}`)
 	checks, _ = doctor(t, 0)
-	if c := wantLevel(t, checks, "other_trackers", "warn"); !strings.Contains(c.Detail, "beads prime") ||
-		!strings.Contains(c.Detail, "~/.claude/settings.json") {
-		t.Errorf("detail is %q, want the user's file and the command", c.Detail)
+	if c := wantLevel(t, checks, "other_trackers", "warn"); !strings.Contains(c.text(), "beads prime") ||
+		!strings.Contains(c.text(), "~/.claude/settings.json") {
+		t.Errorf("check says %q, want the user's file and the command", c.text())
 	}
 }
 
@@ -478,8 +506,8 @@ func TestDoctorSaysSoWhenTheSettingsCannotBeRead(t *testing.T) {
 	writeFile(t, settingsFile, `{ not json`)
 	checks, _ := doctor(t, 0)
 	wantLevel(t, checks, "hooks", "warn")
-	if c := wantLevel(t, checks, "other_trackers", "warn"); !strings.Contains(c.Detail, settingsFile) {
-		t.Errorf("detail is %q, want the file that can't be read", c.Detail)
+	if c := wantLevel(t, checks, "other_trackers", "warn"); !strings.Contains(c.text(), settingsFile) {
+		t.Errorf("check says %q, want the file that can't be read", c.text())
 	}
 }
 
@@ -496,8 +524,8 @@ func TestDoctorRepositoryNamesASha256Repository(t *testing.T) {
 	must(t, "init", "--prefix", "t")
 	checks, _ := doctor(t, 0)
 	c := wantLevel(t, checks, "repository", "ok")
-	if !strings.Contains(c.Detail, dir) || !strings.HasSuffix(c.Detail, ", sha256 objects") {
-		t.Errorf("repository detail is %q, want the path and the object format", c.Detail)
+	if !strings.Contains(c.Facts["path"], dir) || c.Facts["objects"] != "sha256" {
+		t.Errorf("repository facts are %v, want the path and the object format", c.Facts)
 	}
 }
 
@@ -524,15 +552,15 @@ func userConfig(t *testing.T, text string) string {
 func TestDoctorConfigIsInfoAndNamesThePathWhenThereIsNoFile(t *testing.T) {
 	inInitialisedRepo(t)
 	checks, _ := doctor(t, 0)
-	want := "no file at " + filepath.Join(os.Getenv("HOME"), ".config", "tess", "config.json")
-	if c := wantLevel(t, checks, "config", "info"); c.Detail != want {
-		t.Errorf("config detail is %q, want %q", c.Detail, want)
+	want := filepath.Join(os.Getenv("HOME"), ".config", "tess", "config.json")
+	if c := wantLevel(t, checks, "config", "info"); c.Facts["path"] != want || c.Facts["file"] != "none" {
+		t.Errorf("config facts are %v, want path %q and no file", c.Facts, want)
 	}
 
 	path := userConfig(t, "")
 	checks, _ = doctor(t, 0)
-	if c := wantLevel(t, checks, "config", "info"); c.Detail != "no file at "+path {
-		t.Errorf("config detail is %q, want the path under XDG_CONFIG_HOME", c.Detail)
+	if c := wantLevel(t, checks, "config", "info"); c.Facts["path"] != path || c.Facts["file"] != "none" {
+		t.Errorf("config facts are %v, want the path under XDG_CONFIG_HOME", c.Facts)
 	}
 }
 
@@ -540,13 +568,13 @@ func TestDoctorConfigIsOkWithThePathWhenTheFileWasRead(t *testing.T) {
 	inInitialisedRepo(t)
 	path := userConfig(t, `{"display": {"color": "always", "symbols": "ascii"}, "later": 1}`)
 	checks, _ := doctor(t, 0)
-	if c := wantLevel(t, checks, "config", "ok"); c.Detail != path {
-		t.Errorf("config detail is %q, want %q", c.Detail, path)
+	if c := wantLevel(t, checks, "config", "ok"); c.Facts["path"] != path {
+		t.Errorf("config facts are %v, want path %q", c.Facts, path)
 	}
 	// The file says always, so doctor is styled by it; never is the flag's
 	// to say, and shows the line as the words it is.
 	r := tess(t, "doctor", "--color=never")
-	if !regexp.MustCompile(`(?m)^ok    config        .*config\.json$`).MatchString(r.stdout) {
+	if !regexp.MustCompile(`(?m)^ok    config          path: .*config\.json$`).MatchString(r.stdout) {
 		t.Errorf("plain output:\n%s", r.stdout)
 	}
 }
@@ -556,14 +584,14 @@ func TestDoctorConfigWarnsWithTheLineOfInvalidJSON(t *testing.T) {
 	path := userConfig(t, "{\n  \"display\": {\"color\": \"always\",}\n}\n")
 	checks, _ := doctor(t, 0)
 	c := wantLevel(t, checks, "config", "warn")
-	if !strings.HasPrefix(c.Detail, path+": line 2: ") {
-		t.Errorf("config detail is %q, want the path and the line", c.Detail)
+	if c.Facts["path"] != path || !strings.HasPrefix(c.Facts["error"], "line 2: ") {
+		t.Errorf("config facts are %v, want the path and the line", c.Facts)
 	}
 	if !strings.Contains(fixText(c), path) {
 		t.Errorf("fix is %q, want it to name the file", fixText(c))
 	}
 	r := tess(t, "doctor")
-	if r.code != 0 || !regexp.MustCompile(`(?m)^warn  config .*\n      fix: `).MatchString(r.stdout) {
+	if r.code != 0 || !regexp.MustCompile(`(?m)^warn  config          path: .*\n {22}error: line 2: .*\n {22}fix: `).MatchString(r.stdout) {
 		t.Errorf("plain: exit %d\n%s", r.code, r.stdout)
 	}
 }
@@ -573,8 +601,8 @@ func TestDoctorConfigWarnsWithTheKeyAndTheBadValue(t *testing.T) {
 	path := userConfig(t, `{"display": {"symbols": "emoji"}}`)
 	checks, _ := doctor(t, 0)
 	c := wantLevel(t, checks, "config", "warn")
-	if want := path + `: display.symbols is "emoji", not one of unicode, ascii, nerd-font`; c.Detail != want {
-		t.Errorf("config detail is %q, want %q", c.Detail, want)
+	if want := `display.symbols is "emoji", not one of unicode, ascii, nerd-font`; c.Facts["error"] != want || c.Facts["path"] != path {
+		t.Errorf("config facts are %v, want %q at %q", c.Facts, want, path)
 	}
 }
 
@@ -585,8 +613,8 @@ func TestDoctorConfigWarnsWhenTheFileCannotBeRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	checks, _ := doctor(t, 0)
-	if c := wantLevel(t, checks, "config", "warn"); !strings.HasPrefix(c.Detail, "can't read "+path+": ") {
-		t.Errorf("config detail is %q", c.Detail)
+	if c := wantLevel(t, checks, "config", "warn"); c.Facts["path"] != path || !strings.HasPrefix(c.Facts["error"], "can't read it: ") {
+		t.Errorf("config facts are %v", c.Facts)
 	}
 }
 
@@ -597,8 +625,8 @@ func TestDoctorConfigIsCheckedWithoutADatabase(t *testing.T) {
 	inRepo(t, "repo")
 	path := userConfig(t, `{"display": {"color": "never"}}`)
 	checks, _ := doctor(t, 1)
-	if c := wantLevel(t, checks, "config", "ok"); c.Detail != path {
-		t.Errorf("config detail is %q", c.Detail)
+	if c := wantLevel(t, checks, "config", "ok"); c.Facts["path"] != path {
+		t.Errorf("config facts are %v", c.Facts)
 	}
 }
 
@@ -607,21 +635,22 @@ func TestDoctorConfigIsCheckedWithoutADatabase(t *testing.T) {
 // styled, and under never nothing is.
 func TestDoctorLevelsAreStyledByRole(t *testing.T) {
 	r := &report{}
-	r.add("git", levelOK, "git 2.50", "")
-	r.add("sync", levelInfo, "never synced", "")
-	r.add("config", levelWarn, "bad file", "mend it")
-	r.add("database", levelFail, "gone", "tess init")
+	r.add("git", levelOK, "", f("version", "2.50"))
+	r.add("sync", levelInfo, "", f("last", "never"))
+	r.add("config", levelWarn, "mend it", f("error", "bad file"))
+	r.add("database", levelFail, "tess init", f("path", "/x/tess.db"), f("error", "gone"))
 	theme := display.DefaultTheme()
 
 	var styled strings.Builder
 	r.write(&styled, display.NewStyler(theme, display.ModeAlways))
 	const blue = "\x1b[34m"
-	want := green + "ok" + reset + "    git           git 2.50\n" +
-		blue + "info" + reset + "  sync          never synced\n" +
-		yellow + "warn" + reset + "  config        bad file\n" +
-		"      " + faint + "fix:" + reset + " mend it\n" +
-		red + "fail" + reset + "  database      gone\n" +
-		"      " + faint + "fix:" + reset + " tess init\n"
+	want := green + "ok" + reset + "    git       version: 2.50\n" +
+		blue + "info" + reset + "  sync      last: never\n" +
+		yellow + "warn" + reset + "  config    error: bad file\n" +
+		"                " + faint + "fix:" + reset + " mend it\n" +
+		red + "fail" + reset + "  database  path: /x/tess.db\n" +
+		"                error: gone\n" +
+		"                " + faint + "fix:" + reset + " tess init\n"
 	if styled.String() != want {
 		t.Errorf("styled:\n%q\nwant:\n%q", styled.String(), want)
 	}

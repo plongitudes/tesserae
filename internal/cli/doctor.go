@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -31,12 +33,49 @@ const (
 )
 
 // doctorCheck is one check of `tess doctor`, and one element of its JSON
-// (acceptance/README.md, "Doctor output").
+// (acceptance/README.md, "Doctor output"). A check is its facts, name and
+// value, in the order they are shown; problems, one line each, when a check
+// has a list of things wrong rather than one; and the fix, when there is
+// one. Until tess-hmd (2026-12-20) a check was one detail string, which put
+// a sync's time, count and last result in one sentence and left a theme
+// file's problems nowhere to go.
 type doctorCheck struct {
-	Check  string  `json:"check"`
-	Level  string  `json:"level"`
-	Detail string  `json:"detail"`
-	Fix    *string `json:"fix"`
+	Check    string   `json:"check"`
+	Level    string   `json:"level"`
+	Facts    facts    `json:"facts"`
+	Problems []string `json:"problems,omitempty"`
+	Fix      *string  `json:"fix"`
+}
+
+// A fact is one thing a check found, said as `name: value`.
+type fact struct{ name, value string }
+
+// facts are in the order they were found, and marshal as a JSON object in
+// that order, which a map would not keep. Names are unique within a check;
+// what repeats is a problem, not a fact.
+type facts []fact
+
+func (f facts) MarshalJSON() ([]byte, error) {
+	var b bytes.Buffer
+	b.WriteByte('{')
+	for i, x := range f {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		name, err := json.Marshal(x.name)
+		if err != nil {
+			return nil, err
+		}
+		value, err := json.Marshal(x.value)
+		if err != nil {
+			return nil, err
+		}
+		b.Write(name)
+		b.WriteByte(':')
+		b.Write(value)
+	}
+	b.WriteByte('}')
+	return b.Bytes(), nil
 }
 
 // errChecksFailed is doctor's error when a check is at fail. The report
@@ -49,13 +88,23 @@ type report struct {
 }
 
 // add records a check. An empty fix is none.
-func (r *report) add(name, level, detail, fix string) {
-	c := doctorCheck{Check: name, Level: level, Detail: detail}
+func (r *report) add(name, level, fix string, found ...fact) {
+	r.push(doctorCheck{Check: name, Level: level, Facts: facts(found)}, fix)
+}
+
+// push records c, with fix when it is not empty.
+func (r *report) push(c doctorCheck, fix string) {
+	if c.Facts == nil {
+		c.Facts = facts{}
+	}
 	if fix != "" {
 		c.Fix = &fix
 	}
 	r.checks = append(r.checks, c)
 }
+
+// f is a fact.
+func f(name, value string) fact { return fact{name, value} }
 
 func (r *report) failed() bool {
 	for _, c := range r.checks {
@@ -75,19 +124,39 @@ var levelRoles = map[string]display.Role{
 	levelFail: display.RoleFail,
 }
 
-// write prints the report as plain text: the level, the check and the
-// detail in columns, and a check's fix on a line of its own under it. The
-// level word is in its level's role and the `fix:` prefix in the fix role;
-// the check, the detail and the fix itself are text. The level's column is
-// padded outside the styled word, so that plain output is styled output
-// minus the escapes (display.md, principle 2).
+// write prints the report as plain text: one block per check, the level
+// and the name in columns and the facts one per line, the first on the
+// check's line and the rest aligned under it, then the problems, then the
+// fix. The level word is in its level's role and the `fix:` prefix in the
+// fix role; everything else is text. The level's column is padded outside
+// the styled word, so that plain output is styled output minus the escapes
+// (display.md, principle 2). The name column is as wide as the longest name
+// in the report plus two: a fixed twelve overflowed on other_trackers.
 func (r *report) write(w io.Writer, style display.Styler) {
+	width := 0
 	for _, c := range r.checks {
-		pad := strings.Repeat(" ", max(0, 6-len(c.Level)))
-		fmt.Fprintf(w, "%s%s%s\n", style.Render(levelRoles[c.Level], c.Level), pad,
-			style.Render(display.RoleText, fmt.Sprintf("%-12s  %s", c.Check, c.Detail)))
+		width = max(width, len(c.Check)+2)
+	}
+	for _, c := range r.checks {
+		var lines []string
+		for _, x := range c.Facts {
+			lines = append(lines, style.Render(display.RoleText, x.name+": "+x.value))
+		}
+		for _, p := range c.Problems {
+			lines = append(lines, style.Render(display.RoleText, p))
+		}
 		if c.Fix != nil {
-			fmt.Fprintf(w, "      %s %s\n", style.Render(display.RoleFix, "fix:"), style.Render(display.RoleText, *c.Fix))
+			lines = append(lines, style.Render(display.RoleFix, "fix:")+" "+style.Render(display.RoleText, *c.Fix))
+		}
+		if len(lines) == 0 {
+			lines = []string{""}
+		}
+		pad := strings.Repeat(" ", max(0, 6-len(c.Level)))
+		head := style.Render(levelRoles[c.Level], c.Level) + pad + style.Render(display.RoleText, fmt.Sprintf("%-*s", width, c.Check))
+		fmt.Fprintln(w, strings.TrimRight(head+lines[0], " "))
+		indent := strings.Repeat(" ", 6+width)
+		for _, line := range lines[1:] {
+			fmt.Fprintln(w, indent+line)
 		}
 	}
 }
@@ -99,16 +168,18 @@ func (a *app) doctorCommand() *cobra.Command {
 		Short: "Check the setup: git, the database, the remote, sync and the hooks",
 		Long: `Check the setup: git, the database, the remote, sync and the hooks.
 
-Prints one line per check: ok, info, warn or fail, the check's name, and
-what was found. A warn or a fail has a "fix:" line under it. An info is a
-fact that is not a problem, such as a copy that has never synced. The exit
-status is 1 only when a check is at fail.
+Prints one block per check: ok, info, warn or fail, the check's name, and
+what was found as "name: value" lines; a list of problems when there are
+several; and a "fix:" line when there is something to do. An info is a fact
+that is not a problem, such as a copy that has never synced. The exit status
+is 1 only when a check is at fail.
 
-The checks, in order: git, repository, database, prefix, remote, sync (when
-this copy last synced, and how many issues changed since), hooks (those of
-` + "`tess setup claude`" + `), other_trackers (another issue tracker's hooks or
-directory beside tess) and config (your own config file: where it is, and
-what is wrong with it when it cannot be used). Nothing is changed. Only
+The checks, in order: tess (this build), git, repository, database, prefix,
+remote, sync (when this copy last synced, and how many issues changed
+since), hooks (those of ` + "`tess setup claude`" + `), other_trackers (another
+issue tracker's hooks or directory beside tess) and config (your own config
+file: where it is, and what is wrong with it when it cannot be used).
+Nothing is changed. Only
 --remote uses the network: it fetches from the remote to see that it can be
 reached.`,
 		Example: `  tess doctor
@@ -136,37 +207,38 @@ reached.`,
 // database there is no prefix and no sync state.
 func examine(ctx context.Context, reach bool) *report {
 	r := &report{checks: []doctorCheck{}}
+	r.build(describe(readBuildInfo()))
 
 	version, err := git.Version(ctx)
 	if err != nil {
-		r.add("git", levelFail, err.Error(), "install git and put it on PATH")
+		r.add("git", levelFail, "install git and put it on PATH", f("error", err.Error()))
 		return r
 	}
-	r.add("git", levelOK, "git "+version, "")
+	r.add("git", levelOK, "", f("version", version))
 
 	commonDir, err := git.Repo{}.CommonDir(ctx)
 	if err != nil {
-		r.add("repository", levelFail, message(err), "run tess inside a repository, or `git init` here first")
+		r.add("repository", levelFail, "run tess inside a repository, or `git init` here first", f("error", message(err)))
 		return r
 	}
-	repository := commonDir
+	repository := facts{f("path", commonDir)}
 	if format, err := (git.Repo{}).ObjectFormat(ctx); err == nil && format != "sha1" {
-		repository += ", " + format + " objects"
+		repository = append(repository, f("objects", format))
 	}
-	r.add("repository", levelOK, repository, "")
+	r.add("repository", levelOK, "", repository...)
 
 	path := filepath.Join(commonDir, databaseName)
 	state, err := sync.ReadState(ctx, "", path)
 	var refusal *tracker.Error
 	switch {
 	case err == nil:
-		r.add("database", levelOK, fmt.Sprintf("%s, schema %d, %s", path, state.Schema, issueCount(state.Issues, "0")), "")
-		r.add("prefix", levelOK, state.Prefix, "")
+		r.add("database", levelOK, "", f("path", path), f("schema", fmt.Sprint(state.Schema)), f("issues", fmt.Sprint(state.Issues)))
+		r.add("prefix", levelOK, "", f("prefix", state.Prefix))
 	case errors.As(err, &refusal) && refusal.Code == tracker.CodeNotInitialized:
-		r.add("database", levelFail, "none at "+path, "tess init")
+		r.add("database", levelFail, "tess init", f("path", path), f("error", "no database there"))
 	default:
-		r.add("database", levelFail, fmt.Sprintf("can't read %s: %v", path, err),
-			"if a newer tess wrote this database, upgrade tess")
+		r.add("database", levelFail, "if a newer tess wrote this database, upgrade tess",
+			f("path", path), f("error", fmt.Sprintf("can't read it: %v", err)))
 	}
 
 	r.remote(ctx, reach)
@@ -185,6 +257,20 @@ func examine(ctx context.Context, reach bool) *report {
 	return r
 }
 
+// build is the first check, this binary, always ok: every other fact is
+// read against the build that produced it (tess-hmd). The facts are the
+// ones `tess version` prints, in its words.
+func (r *report) build(b build) {
+	found := facts{f("version", fmt.Sprintf("%s (%s)", b.Version, b.Go))}
+	if rev := shortRevision(b.Revision); rev != "" {
+		if b.Modified {
+			rev += ", modified"
+		}
+		found = append(found, f("revision", rev))
+	}
+	r.add("tess", levelOK, "", found...)
+}
+
 // config reports the user config file (display.md, "User config";
 // acceptance/README.md, "Loop 3"): ok with its path when it was read, info
 // when there is none (with the fix that creates one), and warn with what was
@@ -195,23 +281,23 @@ func examine(ctx context.Context, reach bool) *report {
 func (r *report) config(path string, known bool) {
 	const name = "config"
 	if !known {
-		r.add(name, levelInfo, "no file: there is no home directory to look for one in", "")
+		r.add(name, levelInfo, "", f("path", "unknown: there is no home directory to look in"))
 		return
 	}
 	_, err := display.LoadConfig(path)
 	fix := "correct " + path + " by hand, or delete it to use the defaults"
 	switch {
 	case err == nil:
-		r.add(name, levelOK, path, "")
+		r.add(name, levelOK, "", f("path", path))
 	case errors.Is(err, os.ErrNotExist):
 		// An info with a fix, as remote without a remote is: a missing file
 		// is a fact, and the fix is how to have one (acceptance/README.md,
 		// "Loop 3"; tess-s6t).
-		r.add(name, levelInfo, "no file at "+path, "tess config set KEY VALUE writes one; tess config list shows the keys")
+		r.add(name, levelInfo, "tess config set KEY VALUE writes one; tess config list shows the keys", f("path", path), f("file", "none"))
 	case errors.Is(err, display.ErrConfigInvalid):
-		r.add(name, levelWarn, fmt.Sprintf("%s: %v", path, err), fix)
+		r.add(name, levelWarn, fix, f("path", path), f("error", err.Error()))
 	default:
-		r.add(name, levelWarn, fmt.Sprintf("can't read %s: %v", path, err), "make "+path+" a file you can read, or delete it to use the defaults")
+		r.add(name, levelWarn, "make "+path+" a file you can read, or delete it to use the defaults", f("path", path), f("error", fmt.Sprintf("can't read it: %v", err)))
 	}
 }
 
@@ -228,7 +314,7 @@ func message(err error) string {
 func issueCount(n int, none string) string {
 	switch n {
 	case 0:
-		return none + " issues"
+		return none
 	case 1:
 		return "1 issue"
 	}
@@ -242,38 +328,38 @@ func (r *report) remote(ctx context.Context, reach bool) {
 	const name = "remote"
 	remotes, err := git.Repo{}.Remotes(ctx)
 	if err != nil {
-		r.add(name, levelWarn, message(err), "see `git remote -v`")
+		r.add(name, levelWarn, "see `git remote -v`", f("error", message(err)))
 		return
 	}
 	if len(remotes) == 0 {
-		r.add(name, levelInfo, "no remote configured", "git remote add origin URL, then tess sync")
+		r.add(name, levelInfo, "git remote add origin URL, then tess sync", f("configured", "none"))
 		return
 	}
 	chosen, err := sync.FindRemote(ctx, "", "", reach)
 	var refusal *tracker.Error
 	switch {
 	case err == nil:
-		detail := chosen
+		found := facts{f("name", chosen)}
 		for _, remote := range remotes {
 			if remote.Name == chosen {
-				detail += " " + remote.URL
+				found = append(found, f("url", remote.URL))
 			}
 		}
 		if reach {
-			detail += ", reachable"
+			found = append(found, f("reachable", "yes"))
 		}
-		r.add(name, levelOK, detail, "")
+		r.add(name, levelOK, "", found...)
 	case errors.As(err, &refusal) && refusal.Code == sync.CodeNoRemote:
 		names := make([]string, len(remotes))
 		for i, remote := range remotes {
 			names[i] = remote.Name
 		}
-		r.add(name, levelWarn, fmt.Sprintf("%d remotes and none is origin: %s", len(names), strings.Join(names, ", ")),
-			"name the one to sync with: tess sync --remote NAME")
+		r.add(name, levelWarn, "name the one to sync with: tess sync --remote NAME",
+			f("remotes", strings.Join(names, ", ")), f("error", fmt.Sprintf("%d remotes and none is origin", len(names))))
 	case errors.As(err, &refusal) && git.IsUnreachable(refusal.Code):
-		r.add(name, levelWarn, fmt.Sprintf("%s (%s)", refusal.Message, refusal.Code), strings.ReplaceAll(refusal.Hint, "`", ""))
+		r.add(name, levelWarn, strings.ReplaceAll(refusal.Hint, "`", ""), f("error", fmt.Sprintf("%s (%s)", refusal.Message, refusal.Code)))
 	default:
-		r.add(name, levelWarn, message(err), "see `git remote -v`")
+		r.add(name, levelWarn, "see `git remote -v`", f("error", message(err)))
 	}
 }
 
@@ -302,32 +388,36 @@ func (r *report) sync(state *sync.State) {
 	// Having no remote is the remote check's news, not a sync that failed.
 	failed := state.LastResult != "" && state.LastResult != sync.ResultOK && state.LastResult != sync.CodeNoRemote
 	note, stuck := runningNote(state.Running, time.Now())
-	level, detail, fix := levelOK, "", ""
+	level, fix := levelOK, ""
+	var found facts
+	lastTry := f("last try", fmt.Sprintf("failed (%s)", state.LastResult))
 	switch {
 	case state.LastAt.IsZero() && failed:
-		level, detail, fix = levelWarn, fmt.Sprintf("never synced; the last try failed (%s)", state.LastResult), "tess sync"
+		level, fix = levelWarn, "tess sync"
+		found = facts{f("last", "never"), lastTry}
 	case state.LastAt.IsZero():
-		level, detail = levelInfo, "never synced"
+		level = levelInfo
+		found = facts{f("last", "never")}
 	case !state.HasLKG:
 		level, fix = levelWarn, "tess sync"
-		detail = "last synced " + state.LastAt.UTC().Format(time.RFC3339) +
-			", but git no longer has the snapshot that sync left; the next sync merges without it"
+		found = facts{f("last", state.LastAt.UTC().Format(time.RFC3339)),
+			f("snapshot", "gone from git; the next sync merges without it")}
 	case failed:
 		level, fix = levelWarn, "tess sync"
-		detail = fmt.Sprintf("last synced %s, %s changed since; the last try failed (%s)",
-			state.LastAt.UTC().Format(time.RFC3339), issueCount(state.Changed, "no"), state.LastResult)
+		found = facts{f("last", state.LastAt.UTC().Format(time.RFC3339)),
+			f("changed since", issueCount(state.Changed, "none")), lastTry}
 	default:
-		detail = fmt.Sprintf("last synced %s, %s changed since",
-			state.LastAt.UTC().Format(time.RFC3339), issueCount(state.Changed, "no"))
+		found = facts{f("last", state.LastAt.UTC().Format(time.RFC3339)),
+			f("changed since", issueCount(state.Changed, "none"))}
 	}
 	if stuck {
 		level = levelWarn
 		fix = fmt.Sprintf("wait for it, or stop process %d if it is stuck", state.Running.PID)
 	}
 	if note != "" {
-		detail += "; " + note
+		found = append(found, f("running", note))
 	}
-	r.add(name, level, detail, fix)
+	r.add(name, level, fix, found...)
 }
 
 // claudeSettings reads the hooks object of a Claude Code settings file. A
@@ -352,14 +442,14 @@ func claudeSettings(file string) (hooks *jsonObject, err error) {
 // worktree, or empty where there is none.
 func (r *report) hooks(root string) {
 	const name = "hooks"
-	const notSetUp = "not set up; tess setup claude installs them"
+	settings := f("settings", settingsPath)
 	if root == "" {
-		r.add(name, levelInfo, "no working tree here to hold "+settingsPath, "")
+		r.add(name, levelInfo, "", f("settings", "none: no working tree here to hold "+settingsPath))
 		return
 	}
 	hooks, err := claudeSettings(filepath.Join(root, filepath.FromSlash(settingsPath)))
 	if err != nil {
-		r.add(name, levelWarn, fmt.Sprintf("can't read %s: %v", settingsPath, err), "fix the file by hand, then tess setup claude")
+		r.add(name, levelWarn, "fix the file by hand, then tess setup claude", settings, f("error", fmt.Sprintf("can't read it: %v", err)))
 		return
 	}
 	var present, absent []string
@@ -374,12 +464,13 @@ func (r *report) hooks(root string) {
 			absent = append(absent, h.event)
 		}
 	}
+	installed := f("installed", strings.Join(present, ", "))
 	switch {
 	case len(present) == 0:
-		r.add(name, levelInfo, notSetUp, "")
+		// An info with a fix: not set up is a fact, and the fix is how to be.
+		r.add(name, levelInfo, "tess setup claude", settings, f("installed", "none"))
 	case len(absent) > 0:
-		r.add(name, levelWarn, fmt.Sprintf("%s has the %s hook but not %s", settingsPath,
-			strings.Join(present, ", "), strings.Join(absent, ", ")), "tess setup claude")
+		r.add(name, levelWarn, "tess setup claude", settings, installed, f("missing", strings.Join(absent, ", ")))
 	default:
 		// The hooks run whatever `tess` PATH finds. Is that this binary?
 		self, selfErr := executable()
@@ -390,12 +481,12 @@ func (r *report) hooks(root string) {
 			if selfErr == nil {
 				fix = "put " + filepath.Dir(self) + " on PATH, or copy " + self + " into a directory that is"
 			}
-			r.add(name, levelWarn, "set up in "+settingsPath+", but tess is not on PATH, so they do nothing", fix)
+			r.add(name, levelWarn, fix, settings, installed, f("tess", "not on PATH, so the hooks do nothing"))
 		case selfErr == nil && !sameFile(self, found):
-			r.add(name, levelWarn, fmt.Sprintf("set up in %s, but the hooks will run %s, not this tess (%s)", settingsPath, found, self),
-				"put "+filepath.Dir(self)+" ahead of "+filepath.Dir(found)+" on PATH, or replace "+found)
+			r.add(name, levelWarn, "put "+filepath.Dir(self)+" ahead of "+filepath.Dir(found)+" on PATH, or replace "+found,
+				settings, installed, f("tess", found+", which the hooks will run"), f("this tess", self))
 		default:
-			r.add(name, levelOK, "set up in "+settingsPath, "")
+			r.add(name, levelOK, "", settings, installed, f("tess", found))
 		}
 	}
 }
@@ -481,10 +572,10 @@ func (r *report) otherTrackers(root string) {
 		}
 	}
 	if len(found) == 0 {
-		r.add(name, levelOK, "none found", "")
+		r.add(name, levelOK, "", f("found", "none"))
 		return
 	}
-	r.add(name, levelWarn, strings.Join(found, "; "),
+	r.push(doctorCheck{Check: name, Level: levelWarn, Facts: facts{f("found", fmt.Sprint(len(found)))}, Problems: found},
 		"once its issues are in tess (tess import PATH), take the other tracker's hooks and directory out by hand")
 }
 

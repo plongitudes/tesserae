@@ -44,7 +44,7 @@ func TestImportWithoutADatabaseCreatesOneWithTheIDsPrefix(t *testing.T) {
 	if got["initialized"] != true || got["imported"] != 2.0 {
 		t.Errorf("import printed %v", got)
 	}
-	if prefix := ok[[]object](t, "doctor")[3]["detail"]; prefix != "bd" {
+	if prefix := ok[[]object](t, "doctor")[4]["facts"].(map[string]any)["prefix"]; prefix != "bd" {
 		t.Errorf("the prefix is %v, want bd", prefix)
 	}
 	again := ok[object](t, "import", "old.jsonl")
@@ -70,7 +70,7 @@ func TestImportWithoutADatabaseLowercasesAnUppercasePrefix(t *testing.T) {
 	inRepo(t, "repo")
 	writeFile(t, "upper.jsonl", `{"id":"SR-014","title":"Upper","status":"open","priority":2,"issue_type":"task","created_at":"2025-06-01T10:00:00Z","updated_at":"2025-06-01T10:00:00Z"}`+"\n")
 	ok[object](t, "import", "upper.jsonl")
-	if prefix := ok[[]object](t, "doctor")[3]["detail"]; prefix != "sr" {
+	if prefix := ok[[]object](t, "doctor")[4]["facts"].(map[string]any)["prefix"]; prefix != "sr" {
 		t.Errorf("the prefix is %v, want sr", prefix)
 	}
 	if id := ok[object](t, "show", "SR-014")["id"]; id != "SR-014" {

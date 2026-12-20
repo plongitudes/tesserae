@@ -129,7 +129,7 @@ exec tess import $WORK/old.jsonl --json
 json stdout .initialized true
 json stdout .imported 7
 exec tess doctor --json
-json stdout .[3].detail bd
+json stdout .[4].facts.prefix bd
 exec tess import $WORK/old.jsonl --json
 json stdout .initialized false
 json stdout .skipped 7
@@ -152,7 +152,7 @@ cd upper
 exec tess import $WORK/upper.jsonl --json
 json stdout .initialized true
 exec tess doctor --json
-json stdout .[3].detail sr
+json stdout .[4].facts.prefix sr
 exec tess show SR-014 --json
 json stdout .id SR-014
 

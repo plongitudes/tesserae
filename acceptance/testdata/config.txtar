@@ -32,10 +32,10 @@ exec tess list
 ! stdout '\x1b'
 env NO_COLOR=
 exec tess doctor --json
-json stdout .[8].check config
-json stdout .[8].level ok
+json stdout .[9].check config
+json stdout .[9].level ok
 exec tess doctor --color=never
-stdout '^ok +config +.*config\.json$'
+stdout '^ok +config +path: .*config\.json$'
 
 # A file that cannot be used counts as absent, and doctor says why.
 cp bad.json $WORK/xdg/tess/config.json
@@ -43,7 +43,7 @@ exec tess list
 ! stdout '\x1b'
 stdout '^○ '
 exec tess doctor --json
-json stdout .[8].level warn
+json stdout .[9].level warn
 exec tess doctor
 stdout '^warn +config'
 stdout 'fix:'
@@ -51,14 +51,15 @@ cp badvalue.json $WORK/xdg/tess/config.json
 exec tess list
 stdout '^○ '
 exec tess doctor --json
-json stdout .[8].level warn
+json stdout .[9].level warn
 
 # No file at all is a fact, not a problem.
 rm $WORK/xdg/tess/config.json
 exec tess doctor --json
-json stdout .[8].level info
+json stdout .[9].level info
 exec tess doctor
-stdout '^info +config +no file at .*config\.json$'
+stdout '^info +config +path: .*config\.json$'
+stdout '^ +file: none$'
 
 -- config.json --
 {"display": {"color": "always", "symbols": "ascii"}}

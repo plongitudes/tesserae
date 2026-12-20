@@ -96,10 +96,11 @@ rm $WORK/xdg/tess/config.json
 exec git init -q .
 exec tess init --prefix t
 exec tess doctor --json
-json stdout .[8].level info
-json stdout .[8].fix 'tess config set KEY VALUE writes one; tess config list shows the keys'
+json stdout .[9].level info
+json stdout .[9].fix 'tess config set KEY VALUE writes one; tess config list shows the keys'
 exec tess doctor
-stdout '^info +config +no file at .*config\.json$'
+stdout '^info +config +path: .*config\.json$'
+stdout '^ +file: none$'
 stdout '^ +fix: tess config set KEY VALUE writes one; tess config list shows the keys$'
 
 -- extra.json --

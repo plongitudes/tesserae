@@ -442,7 +442,7 @@ json stdout .pushed 0
 exec tess show $A --json
 json stdout .title 'Later from a'
 exec tess doctor --json
-json stdout .[3].detail t
+json stdout .[4].facts.prefix t
 exec tess sync --json
 json stdout .initialized false
 
