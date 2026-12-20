@@ -14,22 +14,25 @@ import (
 // "User config"). A field is empty when the file does not set it, so the
 // caller's own default applies; Color goes to Resolve as fromConfig.
 type Config struct {
-	Color   Mode // display.color
-	Symbols Set  // display.symbols
+	Color   Mode   // display.color
+	Symbols Set    // display.symbols
+	Theme   string // display.theme: a theme file's name, "" for the built-in theme
 }
 
 // ConfigPath is where the user config file is, or would be:
-// $XDG_CONFIG_HOME/tess/config.json, else %AppData%\tess\config.json on
-// Windows, else ~/.config/tess/config.json. It is gh's rule, which is why
-// macOS gets ~/.config and not ~/Library/Application Support: the people
+// $XDG_CONFIG_HOME/tesserae/config.json, else %AppData%\tesserae\config.json
+// on Windows, else ~/.config/tesserae/config.json. It is gh's rule, which is
+// why macOS gets ~/.config and not ~/Library/Application Support: the people
 // who edit this file by hand look where their other tools' files are.
 // os.UserConfigDir was ruled out for that reason, and because it ignores
-// XDG_CONFIG_HOME on macOS and Windows.
+// XDG_CONFIG_HOME on macOS and Windows. The directory is the project's name
+// and not the binary's (helix and ripgrep do the same with hx and rg),
+// decided 2026-12-20 under tess-sy6; it was tess/ until then.
 //
 // goos is runtime.GOOS and env is os.Getenv, passed in so a test can be any
 // platform. ok is false when there is no home directory to look in.
 func ConfigPath(goos string, env func(string) string) (path string, ok bool) {
-	const dir, file = "tess", "config.json"
+	const dir, file = "tesserae", "config.json"
 	if xdg := env("XDG_CONFIG_HOME"); xdg != "" {
 		return filepath.Join(xdg, dir, file), true
 	}
@@ -79,6 +82,9 @@ func LoadConfig(path string) (Config, error) {
 		}
 		value := stringIn(raw)
 		if !key.Accepts(value) {
+			if key.Values == nil {
+				return Config{}, invalidf("%s is %s, not a name", key.Name, shown(raw))
+			}
 			return Config{}, invalidf("%s is %s, not one of %s", key.Name, shown(raw), strings.Join(key.Values, ", "))
 		}
 		switch key.Name {
@@ -86,6 +92,8 @@ func LoadConfig(path string) (Config, error) {
 			cfg.Color = Mode(value)
 		case KeySymbols:
 			cfg.Symbols = Set(value)
+		case KeyTheme:
+			cfg.Theme = value
 		}
 	}
 	return cfg, nil
@@ -105,6 +113,10 @@ func (c Config) Get(key Key) (value string, set bool) {
 		if c.Symbols != "" {
 			return string(c.Symbols), true
 		}
+	case KeyTheme:
+		if c.Theme != "" {
+			return c.Theme, true
+		}
 	}
 	return key.Default, false
 }
@@ -113,16 +125,23 @@ func (c Config) Get(key Key) (value string, set bool) {
 const (
 	KeyColor   = "display.color"
 	KeySymbols = "display.symbols"
+	KeyTheme   = "display.theme"
 )
+
+// BuiltInTheme is what display.theme shows when the file sets none.
+const BuiltInTheme = "built-in"
 
 // A Key is one key of the user config file: its name, the values it takes
 // and the one that applies when the file does not set it. Keys is the one
 // list the loader, `tess config` and its help read, so what the help says
 // the file accepts and what the loader accepts cannot drift apart
-// (display.md, "User config").
+// (display.md, "User config"). Values is nil for a key with no closed set,
+// display.theme, whose value is a file's name; Takes then says what the
+// help should show in its place.
 type Key struct {
 	Name    string
 	Values  []string
+	Takes   string
 	Default string
 }
 
@@ -130,6 +149,7 @@ type Key struct {
 var Keys = []Key{
 	{Name: KeyColor, Values: names(Modes), Default: string(ModeAuto)},
 	{Name: KeySymbols, Values: names(Sets), Default: string(SetUnicode)},
+	{Name: KeyTheme, Takes: "the name of a file in themes/ beside the config file", Default: BuiltInTheme},
 }
 
 // KeyNamed is the key called name, if there is one.
@@ -142,8 +162,14 @@ func KeyNamed(name string) (Key, bool) {
 	return Key{}, false
 }
 
-// Accepts says whether value is one the key takes.
+// Accepts says whether value is one the key takes. A key with no closed set
+// takes any name that could be a file's: not empty, no path separator, no
+// dot-dot, so that the theme a file names stays inside the themes
+// directory. Whether the file exists is the caller's to check.
 func (k Key) Accepts(value string) bool {
+	if k.Values == nil {
+		return value != "" && !strings.ContainsAny(value, `/\`) && value != "." && value != ".."
+	}
 	for _, v := range k.Values {
 		if v == value {
 			return true

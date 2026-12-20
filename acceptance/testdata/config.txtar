@@ -16,8 +16,8 @@ exec tess status $R1 done --json
 exec tess status $R2 omit -r 'superseded' --json
 
 # The config file: colour and the symbol set; the flag and the environment beat it.
-mkdir $WORK/xdg/tess
-cp config.json $WORK/xdg/tess/config.json
+mkdir $WORK/xdg/tesserae
+cp config.json $WORK/xdg/tesserae/config.json
 exec tess list
 stdout '\x1b\['
 exec tess list --color=never
@@ -38,7 +38,7 @@ exec tess doctor --color=never
 stdout '^ok +config +path: .*config\.json$'
 
 # A file that cannot be used counts as absent, and doctor says why.
-cp bad.json $WORK/xdg/tess/config.json
+cp bad.json $WORK/xdg/tesserae/config.json
 exec tess list
 ! stdout '\x1b'
 stdout '^○ '
@@ -47,14 +47,14 @@ json stdout .[9].level warn
 exec tess doctor
 stdout '^warn +config'
 stdout 'fix:'
-cp badvalue.json $WORK/xdg/tess/config.json
+cp badvalue.json $WORK/xdg/tesserae/config.json
 exec tess list
 stdout '^○ '
 exec tess doctor --json
 json stdout .[9].level warn
 
 # No file at all is a fact, not a problem.
-rm $WORK/xdg/tess/config.json
+rm $WORK/xdg/tesserae/config.json
 exec tess doctor --json
 json stdout .[9].level info
 exec tess doctor

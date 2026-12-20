@@ -688,8 +688,8 @@ func TestWordDiffColoursEachLine(t *testing.T) {
 	spans := []textdiff.Span{{Kind: textdiff.Equal, Text: "Keep "}, {Kind: textdiff.Removed, Text: "old"}, {Kind: textdiff.Added, Text: "new\nline"}}
 	var plain, coloured strings.Builder
 	theme := display.DefaultTheme()
-	writeWordDiff(&plain, spans, "  ", display.NewStyler(theme, display.ModeNever))
-	writeWordDiff(&coloured, spans, "  ", display.NewStyler(theme, display.ModeAlways))
+	writeWordDiff(&plain, spans, "  ", display.NewStyler(theme, display.ModeNever, display.Depth(nil)))
+	writeWordDiff(&coloured, spans, "  ", display.NewStyler(theme, display.ModeAlways, display.Depth(nil)))
 	if plain.String() != "  Keep [-old-]{+new\n  line+}\n" {
 		t.Errorf("plain: %q", plain.String())
 	}

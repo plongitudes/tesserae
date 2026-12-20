@@ -17,13 +17,13 @@ exec tess config get display.symbols --json
 json stdout .key display.symbols
 json stdout .value unicode
 json stdout .source default
-! exists $WORK/xdg/tess/config.json
+! exists $WORK/xdg/tesserae/config.json
 
 # set creates the file on its first write and says so; a second identical set changes nothing.
 exec tess config set display.symbols ascii
 stdout '^display\.symbols = ascii$'
 stdout '^created .*config\.json$'
-exists $WORK/xdg/tess/config.json
+exists $WORK/xdg/tesserae/config.json
 exec tess config set display.symbols ascii --json
 json stdout .key display.symbols
 json stdout .value ascii
@@ -45,11 +45,11 @@ stdout '^always$'
 env NO_COLOR=
 
 # Keys tess does not know survive a write.
-cp extra.json $WORK/xdg/tess/config.json
+cp extra.json $WORK/xdg/tesserae/config.json
 exec tess config set display.color never
-grep '"editor": "vim"' $WORK/xdg/tess/config.json
-grep '"color": "never"' $WORK/xdg/tess/config.json
-grep '"symbols": "ascii"' $WORK/xdg/tess/config.json
+grep '"editor": "vim"' $WORK/xdg/tesserae/config.json
+grep '"color": "never"' $WORK/xdg/tesserae/config.json
+grep '"symbols": "ascii"' $WORK/xdg/tesserae/config.json
 
 # An unknown key or a value outside the key's set is a command-line error.
 ! exec tess config set display.font mono
@@ -65,7 +65,7 @@ stderr '^usage:'
 # unset takes the key out; unsetting a key that is not set changes nothing and exits 0.
 exec tess config unset display.color
 stdout '^unset display\.color$'
-! grep 'color' $WORK/xdg/tess/config.json
+! grep 'color' $WORK/xdg/tesserae/config.json
 exec tess config unset display.color
 stdout '^display\.color was not set$'
 exec tess config unset display.color --json
@@ -75,16 +75,16 @@ exec tess config get display.color
 stdout '^auto \(default\)$'
 
 # A file that is not a JSON object is refused, not overwritten.
-cp bad.json $WORK/xdg/tess/config.json
+cp bad.json $WORK/xdg/tesserae/config.json
 ! exec tess config set display.color never --json
 json stderr .error.code config_invalid
-grep 'always",}' $WORK/xdg/tess/config.json
+grep 'always",}' $WORK/xdg/tesserae/config.json
 ! exec tess config list
 stderr '^error: .*config\.json: line 1:'
 stderr '^hint: correct .* by hand, or delete it to use the defaults$'
 
 # A bad value under a known key stops a read, which would show a value tess is not using, and not a write, which replaces it.
-cp badvalue.json $WORK/xdg/tess/config.json
+cp badvalue.json $WORK/xdg/tesserae/config.json
 ! exec tess config get display.symbols --json
 json stderr .error.code config_invalid
 exec tess config set display.symbols nerd-font
@@ -92,7 +92,7 @@ exec tess config get display.symbols
 stdout '^nerd-font$'
 
 # Doctor's info line for a missing file now says how to have one.
-rm $WORK/xdg/tess/config.json
+rm $WORK/xdg/tesserae/config.json
 exec git init -q .
 exec tess init --prefix t
 exec tess doctor --json

@@ -38,7 +38,79 @@ Priorities other than P0 have no role: the token is `text`. `status.done` and `s
 
 ## Theme
 
-tess ships one theme. It is a value with two parts: `colors`, a role to a colour, and `symbols`, a status to a glyph in each symbol set. A colour is an ANSI name (`green`), `default` (the terminal's foreground), or `faint`; each entry also has a slot for an exact hex colour, empty in the built-in theme, for the user-defined themes that come later (follow-up issue under tess-xza). No italic anywhere; bold on headings only. The theme is not a file in v1; its shape is what a theme file will load into.
+tess ships one theme. It is a value with two parts: `colors`, a role to a colour, and `symbols`, a status to a glyph in each symbol set. A colour is an ANSI name (`green`), `default` (the terminal's foreground), or `faint`; each entry also has a slot for an exact colour, `#rrggbb` or a 0-255 index, empty in the built-in theme and filled only by a person's own theme file. No italic anywhere; bold on headings only.
+
+**Theme files** (decided 2026-12-20, tess-sy6). A theme file is `$XDG_CONFIG_HOME/tesserae/themes/NAME.json`, named by `display.theme`, and has the shape below: `colors` and `symbols`, both optional, laid over the built-in theme so that what the file leaves out keeps the built-in look (lazygit and gh-dash merge the same way; the Catppuccin ports set every slot and nothing else). A colour is an ANSI name, `default`, `faint`, `#rrggbb` or `0`-`255`; a glyph is one cell wide; a theme may change glyphs inside the three sets and not add a fourth. A bad entry costs that entry alone: an unknown role, set or status, a colour in none of the forms, a glyph that is not one, each falls back to its built-in look, the rest of the file applies, and `tess doctor` lists every one of them, since a person fixing a theme wants the whole list at once; the alternative, one typo making the whole file count as absent, was rejected because `status.redy` should cost one entry, not the theme. A named file that is missing or not a JSON object means the built-in theme, and only doctor says so. `tess config set display.theme NAME` refuses a name with no file, the cheapest place to catch a typo. `tess config theme` prints the theme in use as a theme file, the starting point for one of your own, and `tess config theme NAME` prints a file laid over the built-in theme with its problems on stderr, so one verb is the export and the lint; a flag on `config get` or a `config export` verb were rejected as off-purpose, and a `set` that creates the file as not saying where.
+
+An exact colour is written at the terminal's depth, so a hex value on a 256-colour terminal is the nearest of the 256 and not a 24-bit sequence the terminal would guess at. The depth is read from the environment (`TERM`, `COLORTERM` and their kin, through colorprofile, promoted to a direct dependency for this; [ADR-0020](../adr/0020-v1-dependencies.md), amended) and never by asking the terminal, which stalls on a pty with nothing behind it (principle 5's finding). tess keeps its own decision on whether to style at all (`--color`, `NO_COLOR`, the file) and asks colorprofile only how deep once it has decided to; the answer is clamped to at least the sixteen ANSI colours, because a profile below that would strip the names too and `--color=always` into a pipe must still style. Principle 5 stands for tess's own look: the built-in theme fixes no colour; a person who writes hex into their own file is choosing to paint over their palette, and that is theirs to choose. The built-in theme, as `tess config theme` prints it:
+
+```json
+{
+  "colors": {
+    "text": "default",
+    "dim": "faint",
+    "status.ready": "green",
+    "status.waiting": "yellow",
+    "status.in-progress": "cyan",
+    "status.pending-review": "magenta",
+    "status.held": "blue",
+    "status.done": "default",
+    "status.omit": "default",
+    "priority.0": "red",
+    "title.workable": "default",
+    "title.unworkable": "faint",
+    "type": "faint",
+    "label": "faint",
+    "heading": "default",
+    "field": "faint",
+    "body": "default",
+    "meta": "faint",
+    "context": "faint",
+    "ok": "green",
+    "info": "blue",
+    "warn": "yellow",
+    "fail": "red",
+    "fix": "faint",
+    "diff.removed": "red",
+    "diff.added": "green",
+    "selection": "default",
+    "selection.unfocused": "default",
+    "frame.focused": "default",
+    "frame.unfocused": "default",
+    "match": "default",
+    "hint": "default"
+  },
+  "symbols": {
+    "unicode": {
+      "ready": "○",
+      "waiting": "◷",
+      "in-progress": "◐",
+      "pending-review": "≈",
+      "held": "⊝",
+      "done": "✓",
+      "omit": "×"
+    },
+    "ascii": {
+      "ready": "o",
+      "waiting": "w",
+      "in-progress": "\u003e",
+      "pending-review": "~",
+      "held": "=",
+      "done": "x",
+      "omit": "-"
+    },
+    "nerd-font": {
+      "ready": "",
+      "waiting": "",
+      "in-progress": "",
+      "pending-review": "",
+      "held": "",
+      "done": "",
+      "omit": ""
+    }
+  }
+}
+```
 
 The symbol sets, picked by `display.symbols`:
 
@@ -87,10 +159,10 @@ On a TTY the width is the terminal's, 80 when it cannot be read. The title takes
 
 ## User config
 
-Display preferences are a person's, not a repository's, so they live outside the database (whose `config` table travels with sync) in `$XDG_CONFIG_HOME/tess/config.json`, else `~/.config/tess/config.json` on Unix and macOS and `%AppData%\tess\config.json` on Windows (gh's rule). JSON because the standard library reads it, because `.claude/settings.json` means the same person already edits JSON for this repository, and because a theme file's shape is nested. Keys: `display.color` (`auto`, `never`, `always`) and `display.symbols` (`unicode`, `ascii`, `nerd-font`). `tess doctor` reports its path, whether it was read, and the first line it could not parse. No run of tess creates the file as a side effect (git, ripgrep and fd write no config until asked; the loop sandbox and CI may not be able to write to the home directory at all): `tess config` creates it on its first write, and doctor's `info` line for a missing file gains a `fix:` naming that command (2026-12-15, tess-s6t). One bad key, or a value that is null or not a string, makes the whole file count as absent: the defaults apply and only doctor says why. Doctor's checks after `repository` do not run outside a git repository, the config check among them; running doctor from outside a repository to check the file is not supported. `tess config` (decided 2026-12-19, tess-s6t) is how the file is read and written without an editor: `list`, `get KEY`, `set KEY VALUE` and `unset KEY`, the verbs git config has had since 2.46, with `edit` left out because the file has two keys and no sections. It runs outside a repository, since the file is the person's. `get` and `list` answer "what will tess do" rather than "what does the file say": a key the file does not set shows its default, marked `(default)` in plain output and `source: default` in JSON, so an agent reading a key before it formats something always gets a value; every known key is in the listing, so the listing is also the list of keys. They read the file alone, not `NO_COLOR` or `--color`, which `doctor` and the help explain. `set` and `unset` rewrite the file around the one key and keep keys tess does not know, so a newer tess's file survives an older tess; a file that is not a JSON object is refused, not overwritten (`config_invalid`), while a bad value under a known key is replaced by `set` and reported by `get`. Allowed values are in `tess config --help`, a table generated from the same registry the parsers read, and in the message of a bad value; the listing does not carry them, because `display.theme` (tess-sy6) has no closed set and the column would read differently per row. Not in the orientation, like setup and version: it is a setup-time command.
+Display preferences are a person's, not a repository's, so they live outside the database (whose `config` table travels with sync) in `$XDG_CONFIG_HOME/tesserae/config.json`, else `~/.config/tesserae/config.json` on Unix and macOS and `%AppData%\tesserae\config.json` on Windows (gh's rule for where; the directory is the project's name and not the binary's, as helix and ripgrep do with `hx` and `rg`, decided 2026-12-20 under tess-sy6; it was `tess/` until then, and the binary stays `tess` with no symlink, since `go install` cannot make one and nothing needs the names to match). JSON because the standard library reads it, because `.claude/settings.json` means the same person already edits JSON for this repository, and because a theme file's shape is nested. Keys: `display.color` (`auto`, `never`, `always`), `display.symbols` (`unicode`, `ascii`, `nerd-font`) and `display.theme` (a theme file's name; "Theme" below). `tess doctor` reports its path, whether it was read, and the first line it could not parse. No run of tess creates the file as a side effect (git, ripgrep and fd write no config until asked; the loop sandbox and CI may not be able to write to the home directory at all): `tess config` creates it on its first write, and doctor's `info` line for a missing file gains a `fix:` naming that command (2026-12-15, tess-s6t). One bad key, or a value that is null or not a string, makes the whole file count as absent: the defaults apply and only doctor says why. Doctor's checks after `repository` do not run outside a git repository, the config check among them; running doctor from outside a repository to check the file is not supported. `tess config` (decided 2026-12-19, tess-s6t) is how the file is read and written without an editor: `list`, `get KEY`, `set KEY VALUE` and `unset KEY`, the verbs git config has had since 2.46, with `edit` left out because the file has two keys and no sections. It runs outside a repository, since the file is the person's. `get` and `list` answer "what will tess do" rather than "what does the file say": a key the file does not set shows its default, marked `(default)` in plain output and `source: default` in JSON, so an agent reading a key before it formats something always gets a value; every known key is in the listing, so the listing is also the list of keys. They read the file alone, not `NO_COLOR` or `--color`, which `doctor` and the help explain. `set` and `unset` rewrite the file around the one key and keep keys tess does not know, so a newer tess's file survives an older tess; a file that is not a JSON object is refused, not overwritten (`config_invalid`), while a bad value under a known key is replaced by `set` and reported by `get`. Allowed values are in `tess config --help`, a table generated from the same registry the parsers read, and in the message of a bad value; the listing does not carry them, because `display.theme` has no closed set and the column would read differently per row. Not in the orientation, like setup and version: it is a setup-time command.
 
 ```json
-{ "display": { "color": "auto", "symbols": "nerd-font" } }
+{ "display": { "color": "auto", "symbols": "nerd-font", "theme": "mine" } }
 ```
 
 ## Dependencies
@@ -99,4 +171,4 @@ Rendering goes through Lip Gloss v2 (styles shared with the TUI), `x/ansi` (stri
 
 ## Deferred
 
-User-defined theme files; the Nerd Font glyphs; tuning the ASCII set; the TUI and its chrome roles' looks (own ADR, under tess-ydo).
+The Nerd Font glyphs; tuning the ASCII set; the TUI and its chrome roles' looks (own ADR, under tess-ydo).

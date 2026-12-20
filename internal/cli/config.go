@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -58,19 +59,96 @@ default, marked (default). They read the file alone, not --color or
 NO_COLOR, which win over the file when tess runs. set creates the file on
 its first write and keeps whatever else is in it; unset takes one key out.
 A file that is not valid JSON is refused, not overwritten; tess doctor
-says what is wrong with it.`,
+says what is wrong with it.
+
+A theme is a file under themes/ beside the config file; tess config theme
+prints the one in use to start from, and checks one by name.`,
 		Example: `  tess config list
   tess config get display.symbols
   tess config set display.symbols ascii
-  tess config unset display.color`,
+  tess config unset display.color
+  tess config theme         # the theme in use, as a file to start your own from`,
 		Args: func(cmd *cobra.Command, args []string) error {
 			return usage("config takes what to do: list, get, set or unset")
 		},
 		RunE: func(cmd *cobra.Command, args []string) error { return nil },
 	}
-	cmd.AddCommand(a.configListCommand(), a.configGetCommand(), a.configSetCommand(), a.configUnsetCommand())
+	cmd.AddCommand(a.configListCommand(), a.configGetCommand(), a.configSetCommand(), a.configUnsetCommand(), a.configThemeCommand())
 	return cmd
 }
+
+// configThemeCommand is `tess config theme [NAME]`: a theme as a file. With
+// no name it is the theme in use, the built-in one or the chosen file laid
+// over it, which is the file a person copies to start a theme of their own;
+// with a name it is that file laid over the built-in theme, and its bad
+// entries on stderr, one per line, exit 1 when there are any, so the verb
+// is also the lint. The output is JSON whatever --json says, because the
+// thing printed is a file, and it is pretty-printed always: switching on
+// whether stdout is a pipe is the auto-detection this project ruled out
+// (display.md, "Theme"; tess-sy6).
+func (a *app) configThemeCommand() *cobra.Command {
+	return &cobra.Command{
+		Use:   "theme [NAME]",
+		Short: "Print a theme as a file: the one in use, or the one named",
+		Long: `Print a theme as a file: the one in use, or the one named.
+
+With no name, the theme tess is using: the built-in one, or the file
+display.theme names laid over it. Send it to a file under themes/ beside
+your config file, edit it, and set display.theme to the file's name.
+
+With a name, that theme file laid over the built-in theme, and every entry
+in it that tess ignores, one per line on stderr; the exit status is 1 when
+there are any. A colour is an ANSI name (red, bright-blue), default, faint,
+#rrggbb or 0-255; a symbol is one glyph. The output is JSON always.`,
+		Example: `  tess config theme         # send it to ~/.config/tesserae/themes/mine.json to start your own
+  tess config theme mine    # check a theme file: its problems, one per line`,
+		Args: cobra.MaximumNArgs(1),
+		RunE: action(func(cmd *cobra.Command, args []string) error {
+			path, err := configPath()
+			if err != nil {
+				return err
+			}
+			name := ""
+			if len(args) == 1 {
+				name = args[0]
+			} else {
+				cfg, _ := display.LoadConfig(path)
+				name = cfg.Theme
+			}
+			theme := display.DefaultTheme()
+			var problems []string
+			if name != "" {
+				file := display.ThemePath(path, name)
+				theme, problems, err = display.LoadTheme(file)
+				switch {
+				case err == nil:
+				case len(args) == 0:
+					// The theme in use is the built-in one when the file has
+					// gone or cannot be used; doctor says so.
+					problems = nil
+				case os.IsNotExist(err):
+					return usage("%s is not a theme: no file at %s", name, file)
+				default:
+					return a.configError(file, err)
+				}
+			}
+			if _, err := a.stdout.Write(display.ThemeJSON(theme)); err != nil {
+				return err
+			}
+			if len(problems) > 0 {
+				for _, p := range problems {
+					fmt.Fprintln(a.stderr, a.errWords("%s", p))
+				}
+				return errThemeProblems
+			}
+			return nil
+		}),
+	}
+}
+
+// errThemeProblems is `config theme NAME`'s error when the file has entries
+// tess ignores. They are already on stderr, so nothing more is printed.
+var errThemeProblems = errors.New("the theme has entries tess ignores")
 
 // keyTable is the keys, their values and defaults, for the help. It is
 // generated from display.Keys so the help cannot say something the loader
@@ -81,12 +159,21 @@ func keyTable() string {
 	width, valuesWidth := 0, 0
 	for _, key := range display.Keys {
 		width = max(width, len(key.Name))
-		valuesWidth = max(valuesWidth, len(strings.Join(key.Values, ", ")))
+		valuesWidth = max(valuesWidth, len(takes(key)))
 	}
 	for _, key := range display.Keys {
-		fmt.Fprintf(&b, "  %-*s  %-*s  %s\n", width, key.Name, valuesWidth, strings.Join(key.Values, ", "), key.Default)
+		fmt.Fprintf(&b, "  %-*s  %-*s  %s\n", width, key.Name, valuesWidth, takes(key), key.Default)
 	}
 	return strings.TrimRight(b.String(), "\n")
+}
+
+// takes is what a key's value may be, for the help and for a bad value's
+// message: the closed set, or the words for an open one.
+func takes(key display.Key) string {
+	if key.Values == nil {
+		return key.Takes
+	}
+	return strings.Join(key.Values, ", ")
 }
 
 func (a *app) configListCommand() *cobra.Command {
@@ -165,11 +252,22 @@ key does not take is refused before anything is read.`,
 			}
 			value := args[1]
 			if !key.Accepts(value) {
+				if key.Values == nil {
+					return usage("%s is not a value %s takes; it takes %s", value, key.Name, key.Takes)
+				}
 				return usage("%s is not a value %s takes; the values are %s", value, key.Name, strings.Join(key.Values, ", "))
 			}
 			path, err := configPath()
 			if err != nil {
 				return err
+			}
+			if key.Name == display.KeyTheme {
+				// A typo is cheapest to catch here: the name must be a file
+				// now, though at run time a file that has gone means the
+				// built-in theme and doctor's news (display.md, "Theme").
+				if _, err := os.Stat(display.ThemePath(path, value)); err != nil {
+					return usage("%s is not a theme: no file at %s", value, display.ThemePath(path, value))
+				}
 			}
 			created, err := display.SetValue(path, key, value)
 			if err != nil {

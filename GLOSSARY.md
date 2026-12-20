@@ -122,7 +122,7 @@ What a piece of displayed text means (a status, a priority, a heading, a label),
 _Avoid_: style, class, tag
 
 **Theme**:
-The mapping from roles to how they look: a colour for each role and a glyph for each status. tess ships one; the terminal's own palette supplies the colours.
+The mapping from roles to how they look: a colour for each role and a glyph for each status. tess ships one, the built-in theme, whose colours the terminal's own palette supplies; a person may lay a theme file of their own over it.
 _Avoid_: skin, colour scheme, palette (that's the terminal's)
 
 **Symbol set**:

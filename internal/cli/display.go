@@ -23,7 +23,7 @@ const defaultWidth = 80
 // --json: nothing styled, the default symbols.
 func plainView() display.Renderer {
 	theme := display.DefaultTheme()
-	return display.Renderer{Styler: display.NewStyler(theme, display.ModeNever), Theme: theme, Set: display.SetUnicode}
+	return display.Renderer{Styler: display.NewStyler(theme, display.ModeNever, display.Depth(nil)), Theme: theme, Set: display.SetUnicode}
 }
 
 // setUpDisplay builds the renderer for this run from the --color flag, the
@@ -42,8 +42,15 @@ func plainView() display.Renderer {
 // flag is still checked: a bad value is a bad value in any output mode.
 func (a *app) setUpDisplay() error {
 	var cfg display.Config
+	theme := display.DefaultTheme()
 	if path, ok := display.ConfigPath(runtime.GOOS, os.Getenv); ok {
 		cfg, _ = display.LoadConfig(path)
+		if cfg.Theme != "" {
+			// A theme file that is missing or cannot be used is the built-in
+			// theme, and a bad entry in one is the built-in look for that
+			// entry; doctor says which (display.md, "Theme"; tess-sy6).
+			theme, _, _ = display.LoadTheme(display.ThemePath(path, cfg.Theme))
+		}
 	}
 	mode, err := display.Resolve(a.color, os.Getenv, string(cfg.Color), a.tty)
 	if err != nil {
@@ -61,9 +68,9 @@ func (a *app) setUpDisplay() error {
 	if set == "" {
 		set = display.SetUnicode
 	}
-	theme := display.DefaultTheme()
-	a.view = display.Renderer{Styler: display.NewStyler(theme, mode), Theme: theme, Set: set}
-	a.errs = display.NewStyler(theme, errMode)
+	depth := display.Depth(os.Environ())
+	a.view = display.Renderer{Styler: display.NewStyler(theme, mode, depth), Theme: theme, Set: set}
+	a.errs = display.NewStyler(theme, errMode, depth)
 	return nil
 }
 

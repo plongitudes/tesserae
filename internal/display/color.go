@@ -2,6 +2,7 @@ package display
 
 import (
 	"fmt"
+	"github.com/charmbracelet/colorprofile"
 	"image/color"
 	"strings"
 
@@ -90,6 +91,18 @@ func Resolve(flag string, env func(string) string, fromConfig string, stdoutIsTT
 	return ModeNever, nil
 }
 
+// Depth is how many colours the terminal has, read from the environment
+// alone (TERM, COLORTERM and their kin; colorprofile.Env) and never by
+// asking the terminal, which can stall. It is at least the sixteen ANSI
+// colours: whether to style at all is Resolve's decision, already made by
+// the time a Styler is built, and a profile below ANSI would strip the
+// names too, which --color=always into a pipe must not do (the acceptance
+// scripts look for the escapes). The profile only decides what an exact
+// colour from a theme file becomes (display.md, "Theme"; tess-sy6).
+func Depth(environ []string) colorprofile.Profile {
+	return max(colorprofile.Env(environ), colorprofile.ANSI)
+}
+
 // ansiColors is the palette: the sixteen ANSI colours by the names a theme
 // uses. These are indexes into the terminal's own palette, never fixed
 // colours (principle 5).
@@ -131,7 +144,13 @@ type Styler struct {
 // coloured (docs/research/2026-12-cli-tui-shared-language.md). Bold is on the
 // heading role and nowhere else, there is no italic, and no background is
 // set or asked for.
-func NewStyler(theme Theme, mode Mode) Styler {
+//
+// depth is how many colours the terminal has (Depth). An ANSI name is an
+// index into the terminal's palette and passes through at any depth; an
+// exact colour from a theme file is converted to the nearest the terminal
+// has, so a hex value on a 256-colour terminal is a 256-colour code and not
+// a 24-bit sequence the terminal would guess at (tess-sy6).
+func NewStyler(theme Theme, mode Mode, depth colorprofile.Profile) Styler {
 	s := Styler{styles: map[Role]lipgloss.Style{}}
 	if mode != ModeAlways {
 		return s
@@ -145,6 +164,10 @@ func NewStyler(theme Theme, mode Mode) Styler {
 			style, styled = style.Faint(true), true
 		} else if fg, ok := ansiColors[c.Name]; ok {
 			style, styled = style.Foreground(fg), true
+		} else if c.Exact != "" {
+			if fg := depth.Convert(lipgloss.Color(c.Exact)); fg != nil {
+				style, styled = style.Foreground(fg), true
+			}
 		}
 		if role == RoleHeading {
 			style, styled = style.Bold(true), true

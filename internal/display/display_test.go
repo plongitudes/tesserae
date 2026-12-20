@@ -1,6 +1,7 @@
 package display
 
 import (
+	"github.com/charmbracelet/colorprofile"
 	"regexp"
 	"slices"
 	"strings"
@@ -69,8 +70,8 @@ func TestThemeColoursAreNamesNeverHex(t *testing.T) {
 		if !slices.Contains(names, c.Name) {
 			t.Errorf("%s: colour %q is not an ANSI name, default or faint", role, c.Name)
 		}
-		if c.Hex != "" {
-			t.Errorf("%s: the built-in theme fills no hex slot, got %q", role, c.Hex)
+		if c.Exact != "" {
+			t.Errorf("%s: the built-in theme fixes no exact colour, got %q", role, c.Exact)
 		}
 	}
 }
@@ -99,7 +100,7 @@ func TestBuiltInLooks(t *testing.T) {
 
 func TestRenderAlwaysEmitsSGRForEveryRoleWithALook(t *testing.T) {
 	theme := DefaultTheme()
-	s := NewStyler(theme, ModeAlways)
+	s := NewStyler(theme, ModeAlways, Depth(nil))
 	for _, role := range Roles {
 		got := s.Render(role, "x")
 		hasLook := theme.Colors[role].Name != "default" || role == RoleHeading
@@ -113,7 +114,7 @@ func TestRenderAlwaysEmitsSGRForEveryRoleWithALook(t *testing.T) {
 }
 
 func TestRenderAlwaysUsesThePaletteCodes(t *testing.T) {
-	s := NewStyler(DefaultTheme(), ModeAlways)
+	s := NewStyler(DefaultTheme(), ModeAlways, Depth(nil))
 	for role, code := range map[Role]string{
 		RoleStatusReady: "32", RoleStatusWaiting: "33", RoleStatusInProgress: "36",
 		RoleStatusPendingReview: "35", RoleStatusHeld: "34", RolePriority0: "31",
@@ -130,7 +131,7 @@ func TestRenderNeverEmitsNothing(t *testing.T) {
 	// Auto is not a resolved mode; a Styler given it stays plain rather than
 	// guess at a terminal it cannot see.
 	for _, mode := range []Mode{ModeNever, ModeAuto} {
-		s := NewStyler(DefaultTheme(), mode)
+		s := NewStyler(DefaultTheme(), mode, Depth(nil))
 		for _, role := range Roles {
 			if got := s.Render(role, "some text"); got != "some text" {
 				t.Errorf("%s under %s: %q, want the text unchanged", role, mode, got)
@@ -140,7 +141,7 @@ func TestRenderNeverEmitsNothing(t *testing.T) {
 }
 
 func TestBoldOnlyOnHeading(t *testing.T) {
-	s := NewStyler(DefaultTheme(), ModeAlways)
+	s := NewStyler(DefaultTheme(), ModeAlways, Depth(nil))
 	for _, role := range Roles {
 		bold := slices.Contains(attrs(s.Render(role, "x")), "1")
 		if bold != (role == RoleHeading) {
@@ -150,7 +151,7 @@ func TestBoldOnlyOnHeading(t *testing.T) {
 }
 
 func TestNoItalicAnywhere(t *testing.T) {
-	s := NewStyler(DefaultTheme(), ModeAlways)
+	s := NewStyler(DefaultTheme(), ModeAlways, Depth(nil))
 	for _, role := range Roles {
 		if slices.Contains(attrs(s.Render(role, "x")), "3") {
 			t.Errorf("%s: italic", role)
@@ -159,7 +160,7 @@ func TestNoItalicAnywhere(t *testing.T) {
 }
 
 func TestFaintWhereTheDesignPutsIt(t *testing.T) {
-	s := NewStyler(DefaultTheme(), ModeAlways)
+	s := NewStyler(DefaultTheme(), ModeAlways, Depth(nil))
 	faint := func(r Role) bool { return slices.Contains(attrs(s.Render(r, "x")), "2") }
 
 	for _, r := range []Role{RoleDim, RoleTitleUnworkable, RoleType, RoleLabel, RoleField, RoleMeta, RoleContext, RoleFix} {
@@ -182,7 +183,7 @@ func TestFaintWhereTheDesignPutsIt(t *testing.T) {
 }
 
 func TestNoSpanIsBothDimmedAndColoured(t *testing.T) {
-	s := NewStyler(DefaultTheme(), ModeAlways)
+	s := NewStyler(DefaultTheme(), ModeAlways, Depth(nil))
 	for _, role := range Roles {
 		if got := attrs(s.Render(role, "x")); len(got) > 1 {
 			t.Errorf("%s carries more than one attribute: %v", role, got)
@@ -191,7 +192,7 @@ func TestNoSpanIsBothDimmedAndColoured(t *testing.T) {
 }
 
 func TestPlainIsStyledMinusTheEscapes(t *testing.T) {
-	s := NewStyler(DefaultTheme(), ModeAlways)
+	s := NewStyler(DefaultTheme(), ModeAlways, Depth(nil))
 	for _, text := range []string{"x", "", "two words", "a\ttab", "  padded  ", "one\ntwo", "◐ tess-ydo", "trailing\n",
 		"short\na much longer line\n\n  indented\n", "\n", "crlf\r\nline"} {
 		for _, role := range Roles {
@@ -205,21 +206,61 @@ func TestPlainIsStyledMinusTheEscapes(t *testing.T) {
 	}
 }
 
-func TestAHexSlotIsNotUsed(t *testing.T) {
-	// The slot is the shape a theme file will load into (display.md, "Theme");
-	// until user themes exist nothing reads it, so no fixed colour can leak out.
+// An exact colour from a theme file is written at the terminal's depth
+// (display.md, "Theme"; tess-sy6): 24-bit where the environment says the
+// terminal has it, the nearest of 256 or of 16 where it does not. A name
+// is an index into the palette and is the same at every depth. With no
+// environment at all the depth is the sixteen ANSI colours, never less.
+func TestAnExactColourIsDownsampledToTheTerminalsDepth(t *testing.T) {
 	theme := DefaultTheme()
-	theme.Colors[RoleStatusReady] = Color{Name: "green", Hex: "#00ff00"}
-	got := NewStyler(theme, ModeAlways).Render(RoleStatusReady, "x")
-	if !slices.Equal(attrs(got), []string{"32"}) {
-		t.Errorf("got %q, want the palette green only", got)
+	theme.Colors[RoleStatusReady] = Color{Exact: "#ff8000"}
+	theme.Colors[RoleStatusHeld] = Color{Exact: "208"}
+	truecolor := Depth([]string{"TERM=xterm-256color", "COLORTERM=truecolor"})
+	cases := []struct {
+		name  string
+		depth colorprofile.Profile
+		role  Role
+		want  []string
+	}{
+		{"hex at truecolor", truecolor, RoleStatusReady, []string{"38", "2", "255", "128", "0"}},
+		{"hex at 256", Depth([]string{"TERM=xterm-256color"}), RoleStatusReady, []string{"38", "5", "208"}},
+		{"hex at 16", Depth([]string{"TERM=xterm"}), RoleStatusReady, []string{"91"}},
+		{"index at truecolor", truecolor, RoleStatusHeld, []string{"38", "5", "208"}},
+		{"index at 16", Depth(nil), RoleStatusHeld, []string{"91"}},
+		{"a name at 16", Depth(nil), RoleStatusWaiting, []string{"33"}},
+		{"a name at truecolor", truecolor, RoleStatusWaiting, []string{"33"}},
+	}
+	for _, c := range cases {
+		got := NewStyler(theme, ModeAlways, c.depth).Render(c.role, "x")
+		if !slices.Equal(attrs(got), c.want) {
+			t.Errorf("%s: got %q (%v), want %v", c.name, got, attrs(got), c.want)
+		}
+	}
+	if d := Depth([]string{"TERM=dumb"}); d != colorprofile.ANSI {
+		t.Errorf("a dumb terminal's depth is %v, want ANSI: whether to style is decided elsewhere", d)
+	}
+}
+
+func TestParseColorReadsTheThreeForms(t *testing.T) {
+	for _, ok := range []string{"red", "bright-blue", "default", "faint", "#00FF00", "0", "255"} {
+		if _, got := ParseColor(ok); !got {
+			t.Errorf("%q should be a colour", ok)
+		}
+	}
+	for _, bad := range []string{"", "chartreuse", "#0f0", "#00ff0000", "256", "-1", "07", "FF0000"} {
+		if c, got := ParseColor(bad); got {
+			t.Errorf("%q should not be a colour, got %+v", bad, c)
+		}
+	}
+	if c, _ := ParseColor("#00FF00"); c.Exact != "#00ff00" || c.String() != "#00ff00" {
+		t.Errorf("hex is kept lower-case, got %+v", c)
 	}
 }
 
 func TestAnUnknownRoleOrColourIsPlainText(t *testing.T) {
 	theme := DefaultTheme()
 	theme.Colors[RoleLabel] = Color{Name: "chartreuse"}
-	s := NewStyler(theme, ModeAlways)
+	s := NewStyler(theme, ModeAlways, Depth(nil))
 	if got := s.Render(RoleLabel, "x"); got != "x" {
 		t.Errorf("unknown colour name: %q", got)
 	}

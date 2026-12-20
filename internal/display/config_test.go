@@ -23,31 +23,31 @@ func TestConfigPathFollowsThePlatformRule(t *testing.T) {
 	}{
 		{"XDG_CONFIG_HOME wins on Unix", "linux",
 			map[string]string{"XDG_CONFIG_HOME": "/xdg", "HOME": "/home/me"},
-			filepath.Join("/xdg", "tess", "config.json")},
+			filepath.Join("/xdg", "tesserae", "config.json")},
 		{"XDG_CONFIG_HOME wins on macOS", "darwin",
 			map[string]string{"XDG_CONFIG_HOME": "/xdg", "HOME": "/Users/me"},
-			filepath.Join("/xdg", "tess", "config.json")},
+			filepath.Join("/xdg", "tesserae", "config.json")},
 		{"XDG_CONFIG_HOME wins on Windows", "windows",
 			map[string]string{"XDG_CONFIG_HOME": "/xdg", "AppData": "/roaming", "USERPROFILE": "/users/me"},
-			filepath.Join("/xdg", "tess", "config.json")},
+			filepath.Join("/xdg", "tesserae", "config.json")},
 		{"~/.config on Linux", "linux",
 			map[string]string{"HOME": "/home/me"},
-			filepath.Join("/home/me", ".config", "tess", "config.json")},
+			filepath.Join("/home/me", ".config", "tesserae", "config.json")},
 		{"~/.config on macOS, not Library", "darwin",
 			map[string]string{"HOME": "/Users/me"},
-			filepath.Join("/Users/me", ".config", "tess", "config.json")},
+			filepath.Join("/Users/me", ".config", "tesserae", "config.json")},
 		{"an empty XDG_CONFIG_HOME is unset", "linux",
 			map[string]string{"XDG_CONFIG_HOME": "", "HOME": "/home/me"},
-			filepath.Join("/home/me", ".config", "tess", "config.json")},
+			filepath.Join("/home/me", ".config", "tesserae", "config.json")},
 		{"AppData on Windows", "windows",
 			map[string]string{"AppData": "/roaming", "USERPROFILE": "/users/me"},
-			filepath.Join("/roaming", "tess", "config.json")},
+			filepath.Join("/roaming", "tesserae", "config.json")},
 		{"AppData is not read on Unix", "linux",
 			map[string]string{"AppData": "/roaming", "HOME": "/home/me"},
-			filepath.Join("/home/me", ".config", "tess", "config.json")},
+			filepath.Join("/home/me", ".config", "tesserae", "config.json")},
 		{"Windows without AppData falls back to the profile", "windows",
 			map[string]string{"USERPROFILE": "/users/me"},
-			filepath.Join("/users/me", ".config", "tess", "config.json")},
+			filepath.Join("/users/me", ".config", "tesserae", "config.json")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -70,7 +70,7 @@ func TestConfigPathIsNotKnownWithoutAHome(t *testing.T) {
 // configFile writes a config file and returns its path.
 func configFile(t *testing.T, text string) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "tess", "config.json")
+	path := filepath.Join(t.TempDir(), "tesserae", "config.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestLoadConfigLeavesUnsetKeysEmpty(t *testing.T) {
 
 func TestLoadConfigIgnoresUnknownKeys(t *testing.T) {
 	cfg, err := LoadConfig(configFile(t,
-		`{"editor": "vi", "display": {"color": "never", "width": 80, "theme": {"id": "red"}}, "x": [1]}`))
+		`{"editor": "vi", "display": {"color": "never", "width": 80, "palette": {"id": "red"}}, "x": [1]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestLoadConfigIgnoresUnknownKeys(t *testing.T) {
 }
 
 func TestLoadConfigWithNoFileIsNotExist(t *testing.T) {
-	cfg, err := LoadConfig(filepath.Join(t.TempDir(), "tess", "config.json"))
+	cfg, err := LoadConfig(filepath.Join(t.TempDir(), "tesserae", "config.json"))
 	if !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("error is %v, want not-exist", err)
 	}

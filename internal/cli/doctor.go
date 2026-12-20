@@ -177,9 +177,10 @@ is 1 only when a check is at fail.
 The checks, in order: tess (this build), git, repository, database, prefix,
 remote, sync (when this copy last synced, and how many issues changed
 since), hooks (those of ` + "`tess setup claude`" + `), other_trackers (another
-issue tracker's hooks or directory beside tess) and config (your own config
-file: where it is, and what is wrong with it when it cannot be used).
-Nothing is changed. Only
+issue tracker's hooks or directory beside tess), config (your own config
+file: where it is, and what is wrong with it when it cannot be used) and
+theme (the theme file display.theme names, with every entry in it that tess
+ignores). Nothing is changed. Only
 --remote uses the network: it fetches from the remote to see that it can be
 reached.`,
 		Example: `  tess doctor
@@ -253,8 +254,51 @@ func examine(ctx context.Context, reach bool) *report {
 	}
 	r.hooks(root)
 	r.otherTrackers(root)
-	r.config(display.ConfigPath(runtime.GOOS, os.Getenv))
+	configPath, known := display.ConfigPath(runtime.GOOS, os.Getenv)
+	r.config(configPath, known)
+	r.theme(configPath, known)
 	return r
+}
+
+// theme reports the theme file display.theme names (display.md, "Theme";
+// tess-sy6): info with built-in when none is named, ok with the file's
+// path when it loaded whole, and warn when the file is missing or cannot
+// be used (the built-in theme applies) or has entries tess ignores (the
+// built-in look applies to each; every one is listed, since a person
+// fixing a theme wants the whole list at once). Never a fail: output is
+// still right, only not as the person asked.
+func (r *report) theme(configPath string, known bool) {
+	const name = "theme"
+	if !known {
+		r.add(name, levelInfo, "", f("theme", display.BuiltInTheme))
+		return
+	}
+	cfg, err := display.LoadConfig(configPath)
+	if err != nil || cfg.Theme == "" {
+		// A config file that cannot be used is the config check's news.
+		r.add(name, levelInfo, "", f("theme", display.BuiltInTheme))
+		return
+	}
+	path := display.ThemePath(configPath, cfg.Theme)
+	_, problems, err := display.LoadTheme(path)
+	found := facts{f("theme", cfg.Theme), f("path", path)}
+	unset := "correct " + path + " by hand, or tess config unset display.theme to use the built-in theme"
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		r.add(name, levelWarn, "put the file back, or tess config unset display.theme to use the built-in theme",
+			append(found, f("file", "none, so the built-in theme applies"))...)
+	case errors.Is(err, display.ErrConfigInvalid):
+		r.add(name, levelWarn, unset, append(found, f("error", err.Error()+", so the built-in theme applies"))...)
+	case err != nil:
+		r.add(name, levelWarn, "make "+path+" a file you can read, or tess config unset display.theme",
+			append(found, f("error", fmt.Sprintf("can't read it: %v, so the built-in theme applies", err)))...)
+	case len(problems) > 0:
+		r.push(doctorCheck{Check: name, Level: levelWarn, Problems: problems,
+			Facts: append(found, f("ignored", fmt.Sprintf("%d entries, each at its built-in look", len(problems))))},
+			"correct "+path+" by hand; tess config theme "+cfg.Theme+" checks it")
+	default:
+		r.add(name, levelOK, "", found...)
+	}
 }
 
 // build is the first check, this binary, always ok: every other fact is

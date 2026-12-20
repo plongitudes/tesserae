@@ -1,0 +1,107 @@
+# Theme files: a partial theme over the built-in one, exact colours at the terminal's depth, bad entries listed (loop 3, display.md "Theme", tess-sy6).
+
+env XDG_CONFIG_HOME=$WORK/xdg
+env TERM=xterm-256color
+env COLORTERM=truecolor
+exec git init -q .
+exec tess init --prefix t
+exec tess create 'Add token refresh' -p 1
+
+# The theme in use is the built-in one, printed as a file: what a theme of your own starts from.
+exec tess config theme
+stdout '^  "colors": {$'
+stdout '^    "status.ready": "green",$'
+stdout '^    "unicode": {$'
+stdout '^      "ready": "○",$'
+! stderr .
+exec tess config theme --json
+stdout '^    "status.ready": "green",$'
+
+# display.theme must name a file that exists; a name is a file's name, not a path.
+! exec tess config set display.theme mine
+stderr 'mine is not a theme: no file at .*themes/mine\.json'
+stderr '^usage: tess config set KEY VALUE$'
+! exec tess config set display.theme ../mine
+stderr 'is not a value display\.theme takes'
+
+# A partial theme lays over the built-in one.
+mkdir $WORK/xdg/tesserae/themes
+cp mine.json $WORK/xdg/tesserae/themes/mine.json
+exec tess config set display.theme mine
+stdout '^display\.theme = mine$'
+exec tess config get display.theme
+stdout '^mine$'
+exec tess list --color=never
+stdout '^● t-'
+exec tess config theme
+stdout '^    "status.ready": "#ff8000",$'
+stdout '^    "status.waiting": "21",$'
+stdout '^    "status.held": "blue",$'
+stdout '^      "ready": "●",$'
+exec tess doctor --json
+json stdout .[10].check theme
+json stdout .[10].level ok
+json stdout .[10].facts.theme mine
+
+# An exact colour is written at the depth the environment says; a name is the palette at any depth.
+exec tess list --color=always
+stdout '\x1b\[38;2;255;128;0m●'
+env COLORTERM=
+exec tess list --color=always
+stdout '\x1b\[38;5;208m●'
+env TERM=xterm
+exec tess list --color=always
+stdout '\x1b\[91m●'
+env TERM=xterm-256color
+env COLORTERM=truecolor
+
+# Bad entries cost themselves alone; doctor and the theme verb list every one.
+cp typos.json $WORK/xdg/tesserae/themes/mine.json
+exec tess list --color=never
+stdout '^○ t-'
+exec tess doctor --json
+json stdout .[10].level warn
+json stdout .[10].facts.ignored '5 entries, each at its built-in look'
+json stdout .[10].problems[0] 'colors.status.redy is not a role'
+exec tess doctor
+stdout '^warn +theme +theme: mine$'
+stdout '^ +colors\.status\.ready is "verdant", not an ANSI colour name, default, faint, #rrggbb or 0-255$'
+stdout '^ +symbols\.unicode\.ready is "ab", not one glyph$'
+stdout '^ +symbols\.unicode\.redy is not a status$'
+stdout '^ +symbols\.emoji is not a symbol set; the sets are unicode, ascii, nerd-font$'
+stdout '^ +fix: correct .*mine\.json by hand; tess config theme mine checks it$'
+! exec tess config theme mine
+stdout '^    "status.waiting": "#ff8000",$'
+stdout '^    "status.ready": "green",$'
+stderr '^colors\.status\.redy is not a role$'
+stderr '^symbols\.emoji is not a symbol set; the sets are unicode, ascii, nerd-font$'
+
+# A named file that is gone, or not an object, means the built-in theme; doctor says so.
+rm $WORK/xdg/tesserae/themes/mine.json
+exec tess list --color=always
+stdout '\x1b\[32m○'
+exec tess doctor --json
+json stdout .[10].level warn
+json stdout .[10].facts.file 'none, so the built-in theme applies'
+exec tess config theme
+stdout '^    "status.ready": "green",$'
+! exec tess config theme mine
+stderr 'mine is not a theme: no file at'
+cp broken.json $WORK/xdg/tesserae/themes/mine.json
+exec tess doctor --json
+json stdout .[10].level warn
+! exec tess config theme mine --json
+json stderr .error.code config_invalid
+
+# Unset, and the built-in theme is back.
+exec tess config unset display.theme
+exec tess doctor --json
+json stdout .[10].level info
+json stdout .[10].facts.theme built-in
+
+-- mine.json --
+{"colors": {"status.ready": "#FF8000", "status.waiting": "21"}, "symbols": {"unicode": {"ready": "●"}}}
+-- typos.json --
+{"colors": {"status.redy": "green", "status.ready": "verdant", "status.waiting": "#ff8000"}, "symbols": {"unicode": {"ready": "ab", "redy": "x"}, "emoji": {}}}
+-- broken.json --
+["not", "an", "object"]

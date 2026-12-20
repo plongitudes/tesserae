@@ -122,7 +122,7 @@ func onlyGitOnPath(t *testing.T) {
 	t.Setenv("PATH", bin)
 }
 
-var allChecks = []string{"tess", "git", "repository", "database", "prefix", "remote", "sync", "hooks", "other_trackers", "config"}
+var allChecks = []string{"tess", "git", "repository", "database", "prefix", "remote", "sync", "hooks", "other_trackers", "config", "theme"}
 
 func TestDoctorOutsideARepositoryStopsAtTheRepositoryCheck(t *testing.T) {
 	inDir(t, isolate(t), "anywhere")
@@ -147,7 +147,7 @@ func TestDoctorWithoutADatabaseFailsWithTheFix(t *testing.T) {
 		t.Errorf("fix is %v, want tess init", c.Fix)
 	}
 	// What needs the database is skipped; the rest is still checked.
-	if got := strings.Join(names, " "); got != "tess git repository database remote hooks other_trackers config" {
+	if got := strings.Join(names, " "); got != "tess git repository database remote hooks other_trackers config theme" {
 		t.Errorf("checks are %q", got)
 	}
 	if exists(filepath.Join(".git", databaseName)) {
@@ -217,6 +217,7 @@ func TestDoctorPlainOutputIsAlignedAsTheContractShows(t *testing.T) {
 		`^info  config          path: /.*config\.json$`,
 		`^                      file: none$`,
 		`^                      fix: tess config set KEY VALUE writes one; tess config list shows the keys$`,
+		`^info  theme           theme: built-in$`,
 	}
 	if len(lines) != len(want) {
 		t.Fatalf("%d lines, want %d:\n%s", len(lines), len(want), r.stdout)
@@ -536,7 +537,7 @@ func userConfig(t *testing.T, text string) string {
 	t.Helper()
 	xdg := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", xdg)
-	path := filepath.Join(xdg, "tess", "config.json")
+	path := filepath.Join(xdg, "tesserae", "config.json")
 	if text == "" {
 		return path
 	}
@@ -552,7 +553,7 @@ func userConfig(t *testing.T, text string) string {
 func TestDoctorConfigIsInfoAndNamesThePathWhenThereIsNoFile(t *testing.T) {
 	inInitialisedRepo(t)
 	checks, _ := doctor(t, 0)
-	want := filepath.Join(os.Getenv("HOME"), ".config", "tess", "config.json")
+	want := filepath.Join(os.Getenv("HOME"), ".config", "tesserae", "config.json")
 	if c := wantLevel(t, checks, "config", "info"); c.Facts["path"] != want || c.Facts["file"] != "none" {
 		t.Errorf("config facts are %v, want path %q and no file", c.Facts, want)
 	}
@@ -642,7 +643,7 @@ func TestDoctorLevelsAreStyledByRole(t *testing.T) {
 	theme := display.DefaultTheme()
 
 	var styled strings.Builder
-	r.write(&styled, display.NewStyler(theme, display.ModeAlways))
+	r.write(&styled, display.NewStyler(theme, display.ModeAlways, display.Depth(nil)))
 	const blue = "\x1b[34m"
 	want := green + "ok" + reset + "    git       version: 2.50\n" +
 		blue + "info" + reset + "  sync      last: never\n" +
@@ -656,7 +657,7 @@ func TestDoctorLevelsAreStyledByRole(t *testing.T) {
 	}
 
 	var plain strings.Builder
-	r.write(&plain, display.NewStyler(theme, display.ModeNever))
+	r.write(&plain, display.NewStyler(theme, display.ModeNever, display.Depth(nil)))
 	if strings.Contains(plain.String(), "\x1b") {
 		t.Errorf("never still styles: %q", plain.String())
 	}

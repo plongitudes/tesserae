@@ -10,11 +10,11 @@ import (
 )
 
 func plainRenderer() Renderer {
-	return Renderer{Styler: NewStyler(DefaultTheme(), ModeNever), Theme: DefaultTheme(), Set: SetUnicode}
+	return Renderer{Styler: NewStyler(DefaultTheme(), ModeNever, Depth(nil)), Theme: DefaultTheme(), Set: SetUnicode}
 }
 
 func styledRenderer() Renderer {
-	return Renderer{Styler: NewStyler(DefaultTheme(), ModeAlways), Theme: DefaultTheme(), Set: SetUnicode}
+	return Renderer{Styler: NewStyler(DefaultTheme(), ModeAlways, Depth(nil)), Theme: DefaultTheme(), Set: SetUnicode}
 }
 
 func at(second int) time.Time { return time.Date(2026, 1, 1, 0, 0, second, 0, time.UTC) }

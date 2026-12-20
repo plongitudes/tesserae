@@ -94,11 +94,12 @@ tess setup shell [--shell NAME] [--check|--remove]
                                        is $SHELL's unless --shell names one; refused when t is
                                        already defined there or is a command on PATH
 tess hook session-start|stop           plumbing called by those hooks; not shown in orientation
-tess config list|get KEY|set KEY VALUE|unset KEY
-                                       your display preferences, $XDG_CONFIG_HOME/tess/config.json
+tess config list|get KEY|set KEY VALUE|unset KEY|theme [NAME]
+                                       your display preferences, $XDG_CONFIG_HOME/tesserae/config.json
                                        (display.md, User config); set creates the file; get and list
-                                       show the default for a key the file does not set; runs
-                                       outside a repository (tess-s6t)
+                                       show the default for a key the file does not set; theme prints
+                                       the theme in use, or the named file with its problems, as a
+                                       theme file; runs outside a repository (tess-s6t, tess-sy6)
 tess version                           which build this is: the installed version, or for a build
                                        of a checkout its commit; Go records both in the binary
 tess                                   no arguments: orientation, one line per working command

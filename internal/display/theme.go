@@ -1,16 +1,57 @@
 package display
 
+import (
+	"regexp"
+	"strconv"
+	"strings"
+)
+
 // A Color is how a theme says what a role looks like: an ANSI colour name
-// (ColorNames), "default" for the terminal's own foreground, or "faint".
+// (ansiColors), "default" for the terminal's own foreground, or "faint".
 // The terminal's palette decides what green is (principle 5).
 type Color struct {
 	Name string
-	// Hex is the slot for an exact colour in the user-defined themes that come
-	// later (display.md, "Theme"). The built-in theme leaves it empty and
-	// nothing reads it yet: a fixed colour downsamples badly and paints over
-	// the user's palette, which is what principle 5 rules out.
-	Hex string
+	// Exact is a fixed colour instead: "#rrggbb" or a 0-255 index, as a
+	// theme file may give (display.md, "Theme"; tess-sy6). The built-in theme
+	// sets none, since a fixed colour paints over the user's palette, which
+	// principle 5 rules out for tess's own look; a person's theme file is
+	// that person's choice. It is downsampled to the terminal's depth when
+	// styled (Depth). When Exact is set, Name is empty.
+	Exact string
 }
+
+// String is the colour as a theme file writes it.
+func (c Color) String() string {
+	if c.Exact != "" {
+		return c.Exact
+	}
+	return c.Name
+}
+
+// hexColor is #rrggbb, the one hex form (no shorthand, no alpha): what
+// every terminal theme format and the research note's precedents write.
+var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
+// ParseColor reads a colour as a theme file writes it: an ANSI name,
+// default, faint, #rrggbb, or 0-255.
+func ParseColor(s string) (Color, bool) {
+	if s == ColorDefault || s == ColorFaint {
+		return Color{Name: s}, true
+	}
+	if _, ok := ansiColors[s]; ok {
+		return Color{Name: s}, true
+	}
+	if hexColor.MatchString(s) {
+		return Color{Exact: strings.ToLower(s)}, true
+	}
+	if n, err := strconv.Atoi(s); err == nil && n >= 0 && n <= 255 && s == strconv.Itoa(n) {
+		return Color{Exact: s}, true
+	}
+	return Color{}, false
+}
+
+// colorForms is how a bad colour's message names what is allowed.
+const colorForms = "an ANSI colour name, default, faint, #rrggbb or 0-255"
 
 const (
 	// ColorDefault is the terminal's foreground: no attribute at all.
