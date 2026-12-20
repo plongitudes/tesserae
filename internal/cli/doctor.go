@@ -187,8 +187,8 @@ func examine(ctx context.Context, reach bool) *report {
 
 // config reports the user config file (display.md, "User config";
 // acceptance/README.md, "Loop 3"): ok with its path when it was read, info
-// when there is none, and warn with what was wrong when it is there and
-// cannot be used. It is never a fail: every command treats such a file as
+// when there is none (with the fix that creates one), and warn with what was
+// wrong when it is there and cannot be used. It is never a fail: every command treats such a file as
 // absent and runs on the defaults, so nothing is broken, only ignored, and
 // doctor is the one place that says so. known is false when there is no
 // home directory to look in.
@@ -204,7 +204,10 @@ func (r *report) config(path string, known bool) {
 	case err == nil:
 		r.add(name, levelOK, path, "")
 	case errors.Is(err, os.ErrNotExist):
-		r.add(name, levelInfo, "no file at "+path, "")
+		// An info with a fix, as remote without a remote is: a missing file
+		// is a fact, and the fix is how to have one (acceptance/README.md,
+		// "Loop 3"; tess-s6t).
+		r.add(name, levelInfo, "no file at "+path, "tess config set KEY VALUE writes one; tess config list shows the keys")
 	case errors.Is(err, display.ErrConfigInvalid):
 		r.add(name, levelWarn, fmt.Sprintf("%s: %v", path, err), fix)
 	default:

@@ -85,6 +85,7 @@ names one issue. Plain output is styled on a terminal and nowhere else;
 		a.syncCommand(),
 		a.doctorCommand(),
 		a.setupCommand(),
+		a.configCommand(),
 		a.hookCommand(),
 		a.versionCommand(),
 	)

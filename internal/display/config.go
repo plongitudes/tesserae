@@ -66,39 +66,200 @@ func LoadConfig(path string) (Config, error) {
 		return Config{}, err
 	}
 
-	var file map[string]json.RawMessage
-	if err := json.Unmarshal(text, &file); err != nil || file == nil {
-		var syntax *json.SyntaxError
-		if errors.As(err, &syntax) {
-			return Config{}, invalidf("line %d: %s", lineAt(text, syntax.Offset), syntax.Error())
-		}
-		return Config{}, invalidf("the file is not a JSON object")
-	}
-	raw, ok := file["display"]
-	if !ok {
-		return Config{}, nil
-	}
-	var section map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &section); err != nil || section == nil {
-		return Config{}, invalidf("display is %s, not an object", shown(raw))
+	_, section, err := parseFile(text)
+	if err != nil {
+		return Config{}, err
 	}
 
 	var cfg Config
-	if raw, ok := section["color"]; ok {
-		mode, ok := ParseMode(stringIn(raw))
+	for _, key := range Keys {
+		raw, ok := section[key.short()]
 		if !ok {
-			return Config{}, badValue("display.color", raw, ModeAuto, ModeNever, ModeAlways)
+			continue
 		}
-		cfg.Color = mode
-	}
-	if raw, ok := section["symbols"]; ok {
-		set, ok := ParseSet(stringIn(raw))
-		if !ok {
-			return Config{}, badValue("display.symbols", raw, Sets...)
+		value := stringIn(raw)
+		if !key.Accepts(value) {
+			return Config{}, invalidf("%s is %s, not one of %s", key.Name, shown(raw), strings.Join(key.Values, ", "))
 		}
-		cfg.Symbols = set
+		switch key.Name {
+		case KeyColor:
+			cfg.Color = Mode(value)
+		case KeySymbols:
+			cfg.Symbols = Set(value)
+		}
 	}
 	return cfg, nil
+}
+
+// Get is the effective value of a key: the file's when it sets one, else
+// the key's default (display.md, "User config": `tess config get` answers
+// "what will tess do", so an unset key is a value, not an error). set is
+// false for the default.
+func (c Config) Get(key Key) (value string, set bool) {
+	switch key.Name {
+	case KeyColor:
+		if c.Color != "" {
+			return string(c.Color), true
+		}
+	case KeySymbols:
+		if c.Symbols != "" {
+			return string(c.Symbols), true
+		}
+	}
+	return key.Default, false
+}
+
+// The keys of the user config file.
+const (
+	KeyColor   = "display.color"
+	KeySymbols = "display.symbols"
+)
+
+// A Key is one key of the user config file: its name, the values it takes
+// and the one that applies when the file does not set it. Keys is the one
+// list the loader, `tess config` and its help read, so what the help says
+// the file accepts and what the loader accepts cannot drift apart
+// (display.md, "User config").
+type Key struct {
+	Name    string
+	Values  []string
+	Default string
+}
+
+// Keys is every key, in the order `tess config list` shows them.
+var Keys = []Key{
+	{Name: KeyColor, Values: names(Modes), Default: string(ModeAuto)},
+	{Name: KeySymbols, Values: names(Sets), Default: string(SetUnicode)},
+}
+
+// KeyNamed is the key called name, if there is one.
+func KeyNamed(name string) (Key, bool) {
+	for _, key := range Keys {
+		if key.Name == name {
+			return key, true
+		}
+	}
+	return Key{}, false
+}
+
+// Accepts says whether value is one the key takes.
+func (k Key) Accepts(value string) bool {
+	for _, v := range k.Values {
+		if v == value {
+			return true
+		}
+	}
+	return false
+}
+
+// short is the key's name inside the display object: color for
+// display.color. Every key is under display; the section is the file's
+// shape, not a namespace tess chooses per key.
+func (k Key) short() string {
+	_, short, _ := strings.Cut(k.Name, ".")
+	return short
+}
+
+func names[T ~string](values []T) []string {
+	out := make([]string, len(values))
+	for i, v := range values {
+		out[i] = string(v)
+	}
+	return out
+}
+
+// parseFile reads the file's text into its top-level object and the display
+// object inside it, which is empty when the file has none. The error is
+// invalid when the text is not a JSON object or display is not an object.
+func parseFile(text []byte) (file, section map[string]json.RawMessage, err error) {
+	if err := json.Unmarshal(text, &file); err != nil || file == nil {
+		var syntax *json.SyntaxError
+		if errors.As(err, &syntax) {
+			return nil, nil, invalidf("line %d: %s", lineAt(text, syntax.Offset), syntax.Error())
+		}
+		return nil, nil, invalidf("the file is not a JSON object")
+	}
+	raw, ok := file["display"]
+	if !ok {
+		return file, map[string]json.RawMessage{}, nil
+	}
+	if err := json.Unmarshal(raw, &section); err != nil || section == nil {
+		return nil, nil, invalidf("display is %s, not an object", shown(raw))
+	}
+	return file, section, nil
+}
+
+// SetValue writes key = value into the file at path and reports whether the
+// write created the file. The file is read as raw JSON and written back
+// around the one key, so keys this tess does not know survive, and a bad
+// value under a known key is replaced rather than refused: the file still
+// parses, and replacing it is the point of the command. A file that is not
+// a JSON object, or whose display is not one, is ErrConfigInvalid and is
+// left as it is (display.md, "User config"). The caller has checked value
+// against the key.
+func SetValue(path string, key Key, value string) (created bool, err error) {
+	created, _, err = edit(path, func(section map[string]json.RawMessage) bool {
+		raw, _ := json.Marshal(value)
+		section[key.short()] = raw
+		return true
+	})
+	return created, err
+}
+
+// UnsetValue takes key out of the file at path and reports whether it was
+// there. A key that is not set, or no file at all, changes nothing: the
+// intent, that the key not be in the file, is already true.
+func UnsetValue(path string, key Key) (removed bool, err error) {
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	_, removed, err = edit(path, func(section map[string]json.RawMessage) bool {
+		if _, ok := section[key.short()]; !ok {
+			return false
+		}
+		delete(section, key.short())
+		return true
+	})
+	return removed, err
+}
+
+// edit applies change to the file's display object and writes the file back
+// when change says it changed something; changed is what change said. A missing file starts as an empty
+// object and is created, its directory with it; nothing else tess does
+// creates the file. Two-space indentation and a trailing newline are what a
+// person's editor would leave.
+func edit(path string, change func(section map[string]json.RawMessage) bool) (created, changed bool, err error) {
+	text, err := os.ReadFile(path)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		text, created = []byte("{}"), true
+	case err != nil:
+		var pathErr *os.PathError
+		if errors.As(err, &pathErr) {
+			return false, false, pathErr.Err
+		}
+		return false, false, err
+	}
+	file, section, err := parseFile(text)
+	if err != nil {
+		return false, false, err
+	}
+	if !change(section) {
+		return false, false, nil
+	}
+	raw, err := json.Marshal(section)
+	if err != nil {
+		return false, false, err
+	}
+	file["display"] = raw
+	out, err := json.MarshalIndent(file, "", "  ")
+	if err != nil {
+		return false, false, err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return false, false, err
+	}
+	return created, true, os.WriteFile(path, append(out, '\n'), 0o644)
 }
 
 // ErrConfigInvalid is what errors.Is finds in LoadConfig's error when the
@@ -124,15 +285,6 @@ func stringIn(raw json.RawMessage) string {
 		return ""
 	}
 	return *s
-}
-
-// badValue is the error for a key whose value is outside its set.
-func badValue[T ~string](key string, raw json.RawMessage, allowed ...T) error {
-	names := make([]string, len(allowed))
-	for i, a := range allowed {
-		names[i] = string(a)
-	}
-	return invalidf("%s is %s, not one of %s", key, shown(raw), strings.Join(names, ", "))
 }
 
 // shown is a JSON value as an error message quotes it: on one line, and cut

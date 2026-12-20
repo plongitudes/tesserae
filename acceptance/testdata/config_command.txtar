@@ -1,0 +1,110 @@
+# tess config: list, get, set and unset on the user config file (loop 3, display.md "User config", tess-s6t).
+
+env XDG_CONFIG_HOME=$WORK/xdg
+
+# Outside any repository, with no file: every key shows its default, and nothing is created.
+exec tess config list
+stdout '^display\.color +auto \(default\)$'
+stdout '^display\.symbols +unicode \(default\)$'
+exec tess config list --json
+json stdout .[0].key display.color
+json stdout .[0].value auto
+json stdout .[0].source default
+json stdout .[1].key display.symbols
+exec tess config get display.symbols
+stdout '^unicode \(default\)$'
+exec tess config get display.symbols --json
+json stdout .key display.symbols
+json stdout .value unicode
+json stdout .source default
+! exists $WORK/xdg/tess/config.json
+
+# set creates the file on its first write and says so; a second identical set changes nothing.
+exec tess config set display.symbols ascii
+stdout '^display\.symbols = ascii$'
+stdout '^created .*config\.json$'
+exists $WORK/xdg/tess/config.json
+exec tess config set display.symbols ascii --json
+json stdout .key display.symbols
+json stdout .value ascii
+json stdout .created false
+exec tess config get display.symbols
+stdout '^ascii$'
+! stdout 'default'
+exec tess config get display.symbols --json
+json stdout .source file
+exec tess config list
+stdout '^display\.color +auto \(default\)$'
+stdout '^display\.symbols +ascii$'
+
+# get and list read the file, not the environment.
+env NO_COLOR=1
+exec tess config set display.color always
+exec tess config get display.color
+stdout '^always$'
+env NO_COLOR=
+
+# Keys tess does not know survive a write.
+cp extra.json $WORK/xdg/tess/config.json
+exec tess config set display.color never
+grep '"editor": "vim"' $WORK/xdg/tess/config.json
+grep '"color": "never"' $WORK/xdg/tess/config.json
+grep '"symbols": "ascii"' $WORK/xdg/tess/config.json
+
+# An unknown key or a value outside the key's set is a command-line error.
+! exec tess config set display.font mono
+stderr 'display\.font is not a key; the keys are display\.color, display\.symbols'
+stderr '^usage: tess config set KEY VALUE$'
+! exec tess config set display.color blue --json
+json stderr .error.code invalid_argument
+! exec tess config get display.font
+stderr 'display\.font is not a key'
+! exec tess config
+stderr '^usage:'
+
+# unset takes the key out; unsetting a key that is not set changes nothing and exits 0.
+exec tess config unset display.color
+stdout '^unset display\.color$'
+! grep 'color' $WORK/xdg/tess/config.json
+exec tess config unset display.color
+stdout '^display\.color was not set$'
+exec tess config unset display.color --json
+json stdout .key display.color
+json stdout .removed false
+exec tess config get display.color
+stdout '^auto \(default\)$'
+
+# A file that is not a JSON object is refused, not overwritten.
+cp bad.json $WORK/xdg/tess/config.json
+! exec tess config set display.color never --json
+json stderr .error.code config_invalid
+grep 'always",}' $WORK/xdg/tess/config.json
+! exec tess config list
+stderr '^error: .*config\.json: line 1:'
+stderr '^hint: correct .* by hand, or delete it to use the defaults$'
+
+# A bad value under a known key stops a read, which would show a value tess is not using, and not a write, which replaces it.
+cp badvalue.json $WORK/xdg/tess/config.json
+! exec tess config get display.symbols --json
+json stderr .error.code config_invalid
+exec tess config set display.symbols nerd-font
+exec tess config get display.symbols
+stdout '^nerd-font$'
+
+# Doctor's info line for a missing file now says how to have one.
+rm $WORK/xdg/tess/config.json
+exec git init -q .
+exec tess init --prefix t
+exec tess doctor --json
+json stdout .[8].level info
+json stdout .[8].fix 'tess config set KEY VALUE writes one; tess config list shows the keys'
+exec tess doctor
+stdout '^info +config +no file at .*config\.json$'
+stdout '^ +fix: tess config set KEY VALUE writes one; tess config list shows the keys$'
+
+-- extra.json --
+{"editor": "vim", "display": {"symbols": "ascii", "width": 100}}
+-- bad.json --
+{"display": {"color": "always",}
+-- badvalue.json --
+{"display": {"symbols": "emoji"}}

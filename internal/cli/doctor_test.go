@@ -49,7 +49,7 @@ func wantLevel(t *testing.T, checks map[string]check, name, level string) check 
 	if c.Level != level {
 		t.Errorf("%s is %s (%s), want %s", name, c.Level, c.Detail, level)
 	}
-	if hasFix := c.Fix != nil; hasFix != (level == "warn" || level == "fail") && name != "remote" {
+	if hasFix := c.Fix != nil; hasFix != (level == "warn" || level == "fail") && name != "remote" && name != "config" {
 		t.Errorf("%s at %s: fix is %v", name, level, c.Fix)
 	}
 	return c
@@ -188,6 +188,7 @@ func TestDoctorPlainOutputIsAlignedAsTheContractShows(t *testing.T) {
 		`^info  hooks         not set up; tess setup claude installs them$`,
 		`^ok    other_trackers  none found$`,
 		`^info  config        no file at /.*config\.json$`,
+		`^      fix: tess config set KEY VALUE writes one; tess config list shows the keys$`,
 	}
 	if len(lines) != len(want) {
 		t.Fatalf("%d lines, want %d:\n%s", len(lines), len(want), r.stdout)

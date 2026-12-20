@@ -209,7 +209,7 @@ func everyWord(t *testing.T) map[string]string {
 // global --color (acceptance/README.md, "Loop 3").
 var placeholders = []string{
 	"TITLE", "ID", "TYPE", "N", "LABEL", "NAME", "TEXT", "DATE", "REASON",
-	"STATUS", "FIELD", "PATH", "PREFIX", "WHEN",
+	"STATUS", "FIELD", "PATH", "PREFIX", "WHEN", "KEY", "VALUE",
 }
 
 // flagLine is one line of a flags table: the short name, the long name, and

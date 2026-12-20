@@ -20,11 +20,15 @@ const (
 	ModeAlways Mode = "always"
 )
 
+// Modes is the values of --color and display.color, the default first.
+var Modes = []Mode{ModeAuto, ModeNever, ModeAlways}
+
 // ParseMode reads a WHEN: auto, never or always, exactly.
 func ParseMode(s string) (Mode, bool) {
-	switch Mode(s) {
-	case ModeAuto, ModeNever, ModeAlways:
-		return Mode(s), true
+	for _, m := range Modes {
+		if s == string(m) {
+			return m, true
+		}
 	}
 	return "", false
 }
