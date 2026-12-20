@@ -83,7 +83,26 @@ Markdown prose is not hard-wrapped: one paragraph, one line.
 
 ## Releasing
 
-Not yet. tess is unreleased and installed from `main` with `go install ...@latest`. When it is released: versions follow semver 0.x as the changelog states, each release is an annotated tag `vX.Y.Z` whose message is its changelog section, and the version `tess version` prints comes from the tag through Go's build information, so nothing in the code changes at a release. A release workflow and a script to prepare one will come with the first tag.
+Versions follow semver 0.x as the changelog states, and each release is an annotated tag `vX.Y.Z` whose message is its changelog section. The version lives in one place, the dated heading in `CHANGELOG.md`: the version `tess version` prints comes from the tag through Go's build information, so nothing in the code changes at a release. `scripts/release.sh` cuts one in two steps, both on main.
+
+**Pick the version from `[Unreleased]`.** A change that breaks a command, a flag, a JSON shape or an error code makes a minor bump; additions and fixes alone make a patch.
+
+```sh
+scripts/release.sh prepare 0.2.0   # dates [Unreleased], leaves a new empty one above it
+```
+
+`prepare` refuses a malformed version, one that is already tagged or not after the latest tag, an empty `[Unreleased]`, a dirty tree, and any branch but main. It doesn't write the notes and doesn't commit: read the section it dated through, commit it (`Release v0.2.0`), push, and let CI pass.
+
+```sh
+scripts/release.sh tag             # checks, shows the version and notes, asks y/N
+git push origin v0.2.0
+```
+
+`tag` reads the version back from the newest dated heading; if that is already tagged, nothing has been prepared, and it says so. It refuses unless the checkout is clean and exactly `origin/main`: behind means the tag would miss what was pushed, ahead means it would point at commits main doesn't have. On a yes it creates the annotated tag. It doesn't push; pushing the tag is what publishes.
+
+The pushed tag runs `.github/workflows/release.yml`, which checks the tagged commit is on main and publishes a GitHub release with the same notes (`scripts/release.sh notes 0.2.0` prints them). There are no binaries to build: tess is installed with `go install`. From the first tag on, `go install ...@latest` installs the latest release rather than `main`, and so does the session-start hook in a cloud session; `@main` still installs `main`. A fix reaches those installs when it is tagged, not when it is pushed.
+
+A pushed tag is not taken back: Go's module proxy keeps a version once anyone has asked for it, so deleting the tag and tagging again leaves two different builds under one version. If a release is wrong, fix it on main and release the next patch.
 
 ## Issues
 

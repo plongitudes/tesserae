@@ -25,7 +25,6 @@ tess sync                       # share with the other copies
 - **Keep to the vocabulary** in `GLOSSARY.md`: issue (not bead or ticket), ready and waiting, held, omit, retire, copy, snapshot, last known good.
 - **Comments carry why.** Many record what was tried and what ruled it out; change the reasoning rather than deleting it. Cite the ADR or design section a piece of code implements.
 - **Markdown prose is not hard-wrapped**: one paragraph, one line.
-- **Releases are the user's.** Pushing a version tag will publish a release; leave tagging and tag pushes to the user unless they hand them to you.
 
 ## Landing the plane
 

@@ -37,3 +37,4 @@ The first cut of tess: the tracker, the command line, the Claude Code integratio
 ### Development
 
 - The gate, `scripts/ralph/check.sh --strict`: gofmt, vet, staticcheck, unit tests with nothing skipped, a build, the sixteen acceptance scripts, and the simulator's scenarios and random runs. CI runs it on Linux and macOS and builds on Windows.
+- Releases: `scripts/release.sh prepare X.Y.Z` dates `[Unreleased]` and `scripts/release.sh tag` creates the annotated tag carrying that section; pushing the tag runs `release.yml`, which publishes a GitHub release with the same notes. The version lives only in the changelog heading and the tag.

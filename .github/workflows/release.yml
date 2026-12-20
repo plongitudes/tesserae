@@ -1,0 +1,29 @@
+name: Release
+
+# A pushed version tag publishes a GitHub release whose notes are that
+# version's CHANGELOG.md section (CONTRIBUTING.md, "Releasing"). There is
+# nothing to build: tess is installed with `go install`, which reads the tag.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # all of main, to check the tag against it
+          fetch-depth: 0
+      - name: The tagged commit is on main
+        run: git merge-base --is-ancestor HEAD origin/main
+      - name: Publish the release with its changelog section
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          scripts/release.sh notes "$TAG" >"$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
