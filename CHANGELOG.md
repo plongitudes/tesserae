@@ -4,7 +4,9 @@ Notable changes to tesserae, newest first. The format follows [Keep a Changelog]
 
 ## [Unreleased]
 
-The first cut of tess: the tracker, the command line, the Claude Code integration, and sync between copies. It was built in two autonomous agent loops against a locked acceptance suite ([docs/loop-pattern.md](docs/loop-pattern.md)); the design it was built to is in `docs/`.
+## [0.1.0] — 2026-12-20
+
+The first cut of tess: the tracker, the command line, the Claude Code integration, and sync between copies. It was built in three autonomous agent loops against a locked acceptance suite ([docs/loop-pattern.md](docs/loop-pattern.md)); the design it was built to is in `docs/`.
 
 ### Added
 
@@ -36,5 +38,5 @@ The first cut of tess: the tracker, the command line, the Claude Code integratio
 
 ### Development
 
-- The gate, `scripts/ralph/check.sh --strict`: gofmt, vet, staticcheck, unit tests with nothing skipped, a build, the sixteen acceptance scripts, and the simulator's scenarios and random runs. CI runs it on Linux and macOS and builds on Windows.
+- The gate, `scripts/ralph/check.sh --strict`: gofmt, vet, staticcheck, unit tests with nothing skipped, a build, the acceptance scripts, and the simulator's scenarios and random runs. CI runs it on Linux and macOS and builds on Windows.
 - Releases: `scripts/release.sh prepare X.Y.Z` dates `[Unreleased]` and `scripts/release.sh tag` creates the annotated tag carrying that section; pushing the tag runs `release.yml`, which publishes a GitHub release with the same notes. The version lives only in the changelog heading and the tag.
