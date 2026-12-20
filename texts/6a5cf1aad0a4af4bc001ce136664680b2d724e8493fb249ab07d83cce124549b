@@ -1,0 +1,1 @@
+`tess show <id>`'s output wraps lines at the edge of the terminal instead of at word boundaries
