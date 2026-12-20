@@ -91,13 +91,13 @@ An exact colour is written at the terminal's depth, so a hex value on a 256-colo
       "omit": "×"
     },
     "ascii": {
-      "ready": "o",
-      "waiting": "w",
-      "in-progress": "\u003e",
-      "pending-review": "~",
-      "held": "=",
-      "done": "x",
-      "omit": "-"
+      "ready": "R",
+      "waiting": "W",
+      "in-progress": "I",
+      "pending-review": "P",
+      "held": "H",
+      "done": "D",
+      "omit": "O"
     },
     "nerd-font": {
       "ready": "",
@@ -116,15 +116,15 @@ The symbol sets, picked by `display.symbols`:
 
 | Status | `unicode` (default) | `ascii` | `nerd-font` |
 |---|---|---|---|
-| ready | ○ U+25CB | `o` | chosen when built |
-| waiting | ◷ U+25F7 | `w` | |
-| in-progress | ◐ U+25D0 | `>` | |
-| pending-review | ≈ U+2248 | `~` | |
-| held | ⊝ U+229D | `=` | |
-| done | ✓ U+2713 | `x` | |
-| omit | × U+00D7 | `-` | |
+| ready | ○ U+25CB | `R` | chosen when built |
+| waiting | ◷ U+25F7 | `W` | |
+| in-progress | ◐ U+25D0 | `I` | |
+| pending-review | ≈ U+2248 | `P` | |
+| held | ⊝ U+229D | `H` | |
+| done | ✓ U+2713 | `D` | |
+| omit | × U+00D7 | `O` | |
 
-Why these: none has the Unicode Emoji property, so no terminal substitutes a colour emoji or a double cell. ❄ U+2744 (held until now) is emoji-capable and present in only three of twelve common terminal fonts; ✗ U+2717 is missing from Fira Code, Cascadia, Hack and Monaco; ⊖ sat beside beads's and linear-cli's ⊘ with a different meaning, and looked too much like the held glyph. ◷ reads as a clock face and belongs to the same circle family as ○ ◐, so a font that lacks one lacks all three and falls back consistently. ○ ◐ ≈ × are East Asian Ambiguous width, which is harmless at the head of a line. A Nerd Font cannot be detected from a process, so the set is a setting, as lazygit, eza and gh-dash do it. The ASCII letters are a first draft: `=` and `-` are close, follow-up issue under tess-xza.
+Why these: none has the Unicode Emoji property, so no terminal substitutes a colour emoji or a double cell. ❄ U+2744 (held until now) is emoji-capable and present in only three of twelve common terminal fonts; ✗ U+2717 is missing from Fira Code, Cascadia, Hack and Monaco; ⊖ sat beside beads's and linear-cli's ⊘ with a different meaning, and looked too much like the held glyph. ◷ reads as a clock face and belongs to the same circle family as ○ ◐, so a font that lacks one lacks all three and falls back consistently. ○ ◐ ≈ × are East Asian Ambiguous width, which is harmless at the head of a line. A Nerd Font cannot be detected from a process, so the set is a setting, as lazygit, eza and gh-dash do it. The ASCII set is the first letter of each status, upper case (tess-hwz, 2026-12-20). The first draft was punctuation, `o w > ~ = x -`, and it failed in two ways once seen beside the unicode set: `~` (pending-review) and `-` (omit) read alike, and `=` looked like `≈` while `x` looked like `×`, each the unicode glyph of a different status, so a reader who saw both sets learned two meanings for one shape. Letters share no shape with the unicode glyphs.
 
 ## Forms
 
@@ -171,4 +171,4 @@ Rendering goes through Lip Gloss v2 (styles shared with the TUI), `x/ansi` (stri
 
 ## Deferred
 
-The Nerd Font glyphs; tuning the ASCII set; the TUI and its chrome roles' looks (own ADR, under tess-ydo).
+The Nerd Font glyphs; the TUI and its chrome roles' looks (own ADR, under tess-ydo).

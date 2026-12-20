@@ -177,15 +177,21 @@ func DefaultTheme() Theme {
 				StatusDone:          "✓", // U+2713
 				StatusOmit:          "×", // U+00D7
 			},
-			// A first draft, as the design says: = and - are close.
+			// The first letter of each status, upper case (tess-hwz,
+			// 2026-12-20). The first draft was punctuation, o w > ~ = x -,
+			// and its pairs confused: ~ (pending-review) and - (omit) read
+			// alike, and across sets = looked like ≈ (unicode pending-review)
+			// while x looked like × (unicode omit), so a reader who saw both
+			// sets learned two meanings for one shape. Letters share no shape
+			// with the unicode glyphs and are told apart at a glance.
 			SetASCII: {
-				StatusReady:         "o",
-				StatusWaiting:       "w",
-				StatusInProgress:    ">",
-				StatusPendingReview: "~",
-				StatusHeld:          "=",
-				StatusDone:          "x",
-				StatusOmit:          "-",
+				StatusReady:         "R",
+				StatusWaiting:       "W",
+				StatusInProgress:    "I",
+				StatusPendingReview: "P",
+				StatusHeld:          "H",
+				StatusDone:          "D",
+				StatusOmit:          "O",
 			},
 			// Chosen here (display.md leaves them "chosen when built"). All
 			// seven are from the Font Awesome block of the Private Use Area,

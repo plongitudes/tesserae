@@ -388,11 +388,11 @@ func TestTheConfigFileSetsColourAndTheSymbolSet(t *testing.T) {
 		t.Errorf("display.color always: no escape sequence in %q", r.stdout)
 	}
 	wantPlain(t, tess(t, "list", "--color=never"),
-		"o "+p.grand+"  P0  task   Grand",
-		"w "+p.epic+"  P1  epic   Epic",
-		"o "+p.second+"  P1  task   Second  auth",
-		"o "+p.chore+"  P2  chore  Chore",
-		"w "+p.first+"  P3  task   First   auth",
+		"R "+p.grand+"  P0  task   Grand",
+		"W "+p.epic+"  P1  epic   Epic",
+		"R "+p.second+"  P1  task   Second  auth",
+		"R "+p.chore+"  P2  chore  Chore",
+		"W "+p.first+"  P3  task   First   auth",
 	)
 	// The flag and the environment both come before the file.
 	if r := tess(t, "list", "--color=auto"); styles(r) {

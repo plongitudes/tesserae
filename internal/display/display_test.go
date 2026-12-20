@@ -322,7 +322,7 @@ func TestSymbolTables(t *testing.T) {
 	theme := DefaultTheme()
 	for set, want := range map[Set]string{
 		SetUnicode: "○◷◐≈⊝✓×",
-		SetASCII:   "ow>~=x-",
+		SetASCII:   "RWIPHDO",
 	} {
 		var got strings.Builder
 		for _, st := range Statuses {

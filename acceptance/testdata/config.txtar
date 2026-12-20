@@ -21,12 +21,12 @@ cp config.json $WORK/xdg/tesserae/config.json
 exec tess list
 stdout '\x1b\['
 exec tess list --color=never
-stdout '^o '$TOP'  +P0  +chore  +Fix README typo$'
-stdout '^o '$EPIC
+stdout '^R '$TOP'  +P0  +chore  +Fix README typo$'
+stdout '^R '$EPIC
 ! stdout '\x1b'
 exec tess list --all --color=never
-stdout '^x '$R1
-stdout '^- '$R2
+stdout '^D '$R1
+stdout '^O '$R2
 env NO_COLOR=1
 exec tess list
 ! stdout '\x1b'

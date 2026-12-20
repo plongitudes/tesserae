@@ -51,7 +51,7 @@ func TestShortIsTheSymbolAndTheID(t *testing.T) {
 	}
 	ascii := plainRenderer()
 	ascii.Set = SetASCII
-	if got := ascii.Short(Ref{ID: "tess-mr0", Status: StatusHeld}); got != "= tess-mr0" {
+	if got := ascii.Short(Ref{ID: "tess-mr0", Status: StatusHeld}); got != "H tess-mr0" {
 		t.Errorf("ascii: got %q", got)
 	}
 }

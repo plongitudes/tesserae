@@ -28,3 +28,24 @@ exec tess list --all
 stdout '^✓ '$R1
 stdout '^× '$R2
 stdout '^○ '$TOP
+
+# The ascii set is the first letter of each status, upper case (tess-hwz, 2026-12-20).
+mkdir $WORK/xdg/tesserae
+cp ascii.json $WORK/xdg/tesserae/config.json
+exec tess list --all
+stdout '^D '$R1
+stdout '^O '$R2
+stdout '^R '$TOP
+exec tess status $R2 in-progress --json
+exec tess status $R1 in-progress --json
+exec tess status $R1 pending-review --json
+exec tess list
+stdout '^I '$R2
+stdout '^P '$R1
+stdout '^W '$EPIC
+exec tess status $R1 held -r 'waiting on legal' --json
+exec tess list --all
+stdout '^H '$R1
+rm $WORK/xdg/tesserae/config.json
+-- ascii.json --
+{"display": {"symbols": "ascii"}}
