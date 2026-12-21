@@ -1,0 +1,8 @@
+In show, the texts (Description, Design, Acceptance, Notes, comment bodies) are each one block in the body role, default foreground, under a bold heading. A long issue is a wall of same-weight text: nothing separates one section from the next but a blank line, and nothing inside a text (inline code, fenced code, lists, headings, quoted lines, issue IDs) is told apart.
+
+Wanted: higher legibility for large blocks of text in show. Two sizes of answer, the smaller acceptable on its own:
+
+1. Use colour in the show output with the roles and theme there are: for instance a distinct hue for section headings, comment headers that stand apart from their bodies, issue IDs inside a text drawn as references.
+2. Better theming: new roles for the structure inside a text (code, list markers, headings, quotes, links), settable in a theme file, which means reading the texts as light Markdown.
+
+To decide first, in docs/design/display.md: which of the two; how it sits with principle 1 (colour never carries meaning alone) and principle 4 (hue is for categories, and there are few); and that plain and --color=never output keeps its exact shape (acceptance/README.md, 'The long form').
