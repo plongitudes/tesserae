@@ -274,6 +274,7 @@ func TestLongFormIsTheContractsExample(t *testing.T) {
 		"⊝ t-7kq  P1  task  held: waiting on legal",
 		"Add token refresh",
 		"",
+		"status    held",
 		"parent    ◷ t-abc",
 		"assignee  alice",
 		"labels    auth, ui",
@@ -301,6 +302,7 @@ func TestLongFormPrintsEveryFieldInTheContractsOrder(t *testing.T) {
 		"◐ t-7kq  P1  task",
 		"Add token refresh",
 		"",
+		"status           in-progress",
 		"parent           ◷ t-abc",
 		"assignee         alice",
 		"labels           auth, ui",
@@ -324,12 +326,14 @@ func TestLongFormLeavesOutWhatHasNoValue(t *testing.T) {
 		"○ t-1  P0  chore",
 		"Fix README typo",
 		"",
+		"status   ready",
 		"created  2026-01-01T00:00:04Z by tester",
 		"updated  2026-01-01T00:00:04Z",
 	})
-	// A held issue with no reason has nothing to append.
+	// A held issue with no reason has nothing to append; the status is the
+	// one field that is always there (tess-85c).
 	got = plainRenderer().Long(Issue{ID: "t-1", Status: StatusHeld, Priority: 2, Type: "task", Title: "T"}, 0)
-	wantLines(t, got, []string{"⊝ t-1  P2  task", "T"})
+	wantLines(t, got, []string{"⊝ t-1  P2  task", "T", "", "status  held"})
 }
 
 func TestLongFormSections(t *testing.T) {
@@ -356,6 +360,7 @@ func TestLongFormSections(t *testing.T) {
 		"◷ t-1  P1  epic",
 		"Auth overhaul",
 		"",
+		"status    waiting",
 		"children  ⊝ t-7kq, ○ t-m2x",
 		"created   2026-01-01T00:00:01Z by tester",
 		"updated   2026-01-01T00:00:01Z",
@@ -432,11 +437,15 @@ func TestLongFormRoles(t *testing.T) {
 	if !strings.Contains(lines[0], r.Styler.Render(RoleText, "t-7kq")) {
 		t.Errorf("the headline's ID is not whole in the text role: %q", lines[0])
 	}
-	if !strings.Contains(lines[3], r.Styler.Render(RoleText, "t-abc")) {
-		t.Errorf("a reference's ID is not whole in the text role: %q", lines[3])
+	// The status word is in its status's role, as the symbol is (tess-85c).
+	if !strings.HasPrefix(lines[3], r.Styler.Render(RoleField, "status")) || !strings.HasSuffix(lines[3], r.Styler.Render(RoleStatusHeld, "held")) {
+		t.Errorf("the status field is not a field key and the word in the status's role: %q", lines[3])
 	}
-	if !strings.HasPrefix(lines[3], r.Styler.Render(RoleField, "parent")) {
-		t.Errorf("a key is not in the field role: %q", lines[3])
+	if !strings.Contains(lines[4], r.Styler.Render(RoleText, "t-abc")) {
+		t.Errorf("a reference's ID is not whole in the text role: %q", lines[4])
+	}
+	if !strings.HasPrefix(lines[4], r.Styler.Render(RoleField, "parent")) {
+		t.Errorf("a key is not in the field role: %q", lines[4])
 	}
 	// Held is not workable: the title is dim.
 	if lines[1] != r.Styler.Render(RoleTitleUnworkable, "Add token refresh") {
@@ -457,12 +466,13 @@ func TestReferenceListsWrapByWholeItem(t *testing.T) {
 		"○ t-1  P1  epic",
 		"T",
 		"",
+		"status    ready",
 		"children  ○ t-aaa, ○ t-bbb,",
 		"          ○ t-ccc, ○ t-ddd,",
 		"          ○ t-eee",
 	})
 	got = plainRenderer().Long(issue, 25)
-	wantLines(t, got[3:], []string{
+	wantLines(t, got[4:], []string{
 		"children  ○ t-aaa,",
 		"          ○ t-bbb,",
 		"          ○ t-ccc,",
@@ -471,14 +481,14 @@ func TestReferenceListsWrapByWholeItem(t *testing.T) {
 	})
 	// Narrower than one item: an item is never split, so a symbol never
 	// parts from its ID.
-	for _, line := range plainRenderer().Long(issue, 5)[3:] {
+	for _, line := range plainRenderer().Long(issue, 5)[4:] {
 		if !strings.Contains(line, "○ t-") {
 			t.Errorf("a line without a whole reference: %q", line)
 		}
 	}
 	// Off a terminal the list is one line.
 	got = plainRenderer().Long(issue, 0)
-	wantLines(t, got[3:], []string{"children  ○ t-aaa, ○ t-bbb, ○ t-ccc, ○ t-ddd, ○ t-eee"})
+	wantLines(t, got[4:], []string{"children  ○ t-aaa, ○ t-bbb, ○ t-ccc, ○ t-ddd, ○ t-eee"})
 }
 
 func TestARowsNoteFollowsTheRowInTheMetaRole(t *testing.T) {

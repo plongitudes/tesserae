@@ -17,6 +17,7 @@ exec tess link $R2 blocks $TOP --json
 exec tess show $R1
 stdout '^○ '$R1'  P1  task$'
 stdout '^Add token refresh$'
+stdout '^status +ready$'
 stdout '^parent +◷ '$EPIC'$'
 stdout '^assignee +alice$'
 stdout '^labels +auth, ui$'
@@ -24,20 +25,23 @@ stdout '^created +2026-01-01T00:00:02Z by tester$'
 stdout '^updated +2026-01-01T00:00:02Z$'
 ! stdout '^due'
 ! stdout '^blocked by'
-! stdout '^status'
+! stdout '^type'
 ! stdout '^priority'
 ! stdout 'none'
 ! stdout ' $'
 
 # Blockers and dependants as short references; a held reason in the headline.
+# The status field is the status as displayed, waiting included (tess-85c).
 exec tess show $TOP
 stdout '^◷ '$TOP'  P0  chore$'
+stdout '^status +waiting$'
 stdout '^blocked by +○ '$R2'$'
 exec tess show $R2
 stdout '^blocks +◷ '$TOP'$'
 exec tess status $R1 held -r 'waiting on legal' --json
 exec tess show $R1
 stdout '^⊝ '$R1'  P1  task  held: waiting on legal$'
+stdout '^status +held$'
 
 # Texts are sections with a heading and no colon; children are a Tree of medium rows.
 exec tess update $R1 -d 'Body text' --notes 'A note' --json
@@ -67,6 +71,7 @@ stdout '^discovered from +○ '$R2'$'
 exec tess status $R2 omit -r 'superseded' --json
 exec tess show $R2
 stdout '^× '$R2'  P2  bug  omit: superseded$'
+stdout '^status +omit$'
 env TESS_NOW=2026-01-01T00:00:06Z
 exec tess retire $D1 -r 'a test' --json
 exec tess show $D1

@@ -26,6 +26,7 @@ func TestPlainShowIsTheLongForm(t *testing.T) {
 		"◷ "+id+"  P1  task",
 		"Add token refresh",
 		"",
+		"status      waiting",
 		"parent      ◷ "+epic,
 		"assignee    alice",
 		"labels      auth, ui",
@@ -56,6 +57,7 @@ func TestPlainShowOfAnIssueWithNothingSetIsTheHeadlineTheTitleAndTheDates(t *tes
 		"○ "+id+"  P2  task",
 		"Bare",
 		"",
+		"status   ready",
 		"created  2026-01-01T00:00:11Z by tester",
 		"updated  2026-01-01T00:00:11Z",
 	)
@@ -88,6 +90,7 @@ func TestPlainShowOfAParentEndsInATreeOfItsChildren(t *testing.T) {
 		"◷ "+epic+"  P2  epic",
 		"Auth overhaul",
 		"",
+		"status    waiting",
 		"children  ◷ "+first+", ○ "+second,
 		"created   2026-01-01T00:00:11Z by tester",
 		"updated   2026-01-01T00:00:11Z",

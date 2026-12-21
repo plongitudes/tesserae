@@ -347,8 +347,8 @@ func (r Renderer) header(issue Issue, width int) string {
 // stamp is how a time is written: UTC, to the second.
 func stamp(at time.Time) string { return at.UTC().Format(time.RFC3339) }
 
-// Long is the long form: the headline, the title, the fields that have a
-// value, then the sections (display.md, "Forms"; the plain shape is
+// Long is the long form: the headline, the title, the status and the fields
+// that have a value, then the sections (display.md, "Forms"; the plain shape is
 // acceptance/README.md, "The long form").
 //
 // width is the terminal's, or zero for no terminal. It wraps the lists of
@@ -403,6 +403,9 @@ func (r Renderer) Long(issue Issue, width int) []string {
 		}
 	}
 
+	// The one field that is always there: the status as a word, so the
+	// symbol can be learned from any issue (display.md, "Forms"; tess-85c).
+	text("status", StatusRole(issue.Status), string(issue.Status))
 	if issue.Parent != nil {
 		refs("parent", []Ref{*issue.Parent})
 	}
