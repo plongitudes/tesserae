@@ -1,0 +1,1 @@
+A new user cannot read the status symbol in show's headline (the nerd-font eye for pending-review, say). The long form gains a status field, always present, first among the fields, its value the status word as displayed (waiting included). Reverses the 'no status field' line of the long-form suite decision; the headline is unchanged.
