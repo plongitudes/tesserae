@@ -11,8 +11,17 @@ import (
 	"github.com/plongitudes/tesserae/internal/tracker"
 )
 
-// readyDefaultLimit is how many issues `tess ready` shows without -n.
+// readyDefaultLimit is how many issues `tess ready` shows without -n where
+// there is no screen to fit: off a terminal, and as JSON.
 const readyDefaultLimit = 10
+
+// screenReserve is the lines of the screen `tess ready` leaves alone when it
+// fits its list to a terminal: the line of the command that asked, and the
+// prompt that follows the output. A prompt is taken to be three lines, a
+// blank one and two of its own, as starship and pure draw theirs; a one-line
+// prompt leaves two lines unused, which costs less than a command scrolled
+// out of sight (cli.md, "Output"; tess-n1f).
+const screenReserve = 4
 
 // layout is how a list command was asked to lay out its plain output.
 type layout struct{ flat, tree bool }
@@ -41,10 +50,18 @@ nothing is ready, a terminal gets a note on stderr and a pipeline gets nothing.`
   tess ready --json`,
 		Args: cobra.NoArgs,
 		RunE: action(func(cmd *cobra.Command, args []string) error {
-			return a.list(cmd.Context(), filter, l)
+			filter, fit := filter, 0
+			if !cmd.Flags().Changed("limit") {
+				filter.Limit = readyDefaultLimit
+				if a.tty && !a.json {
+					// Every ready issue, cut below to what the screen holds.
+					filter.Limit, fit = 0, max(a.height()-screenReserve, 2)
+				}
+			}
+			return a.list(cmd.Context(), filter, l, fit)
 		}),
 	}
-	cmd.Flags().IntVarP(&filter.Limit, "limit", "n", readyDefaultLimit, "show at most `N` issues; 0 for all")
+	cmd.Flags().IntVarP(&filter.Limit, "limit", "n", 0, "show at most `N` issues; 0 for all (default: what fits the screen on a terminal, 10 elsewhere)")
 	l.flags(cmd)
 	return cmd
 }
@@ -82,7 +99,7 @@ under its ancestors; elsewhere the output is one line per issue.`,
 					return err
 				}
 			}
-			return a.list(cmd.Context(), filter, l)
+			return a.list(cmd.Context(), filter, l, 0)
 		}),
 	}
 	flags := cmd.Flags()
@@ -103,7 +120,11 @@ under its ancestors; elsewhere the output is one line per issue.`,
 // list is the one body of `ready` and `list`: the tracker selects and
 // orders the issues, and the layout only changes the plain output. JSON is
 // always the flat array.
-func (a *app) list(ctx context.Context, filter tracker.Filter, l layout) error {
+//
+// fit, when it is not zero, is the most lines the plain output may take:
+// the issues are cut to the first that fit, and a last line counts what was
+// left out.
+func (a *app) list(ctx context.Context, filter tracker.Filter, l layout, fit int) error {
 	if l.flat && l.tree {
 		return usage("--flat and --tree can't both be given")
 	}
@@ -125,19 +146,42 @@ func (a *app) list(ctx context.Context, filter tracker.Filter, l layout) error {
 				return err
 			}
 		}
-		var rows []display.Row
-		if l.tree || (a.tty && !l.flat) {
-			roots, err := grouped(ctx, tr, issues)
-			if err != nil {
-				return err
+		render := func(issues []tracker.Issue) ([]string, error) {
+			var rows []display.Row
+			if l.tree || (a.tty && !l.flat) {
+				roots, err := grouped(ctx, tr, issues)
+				if err != nil {
+					return nil, err
+				}
+				rows = ls.rows(roots, 0)
+			} else {
+				for _, issue := range issues {
+					rows = append(rows, ls.row(issue, 0))
+				}
 			}
-			rows = ls.rows(roots, 0)
-		} else {
-			for _, issue := range issues {
-				rows = append(rows, ls.row(issue, 0))
-			}
+			return a.view.Rows(rows, a.width()), nil
 		}
-		for _, line := range a.view.Rows(rows, a.width()) {
+		lines, err := render(issues)
+		if err != nil {
+			return err
+		}
+		if fit > 0 && len(lines) > fit {
+			// The most issues whose lines, headers included, leave a line
+			// for the count; one at least. An issue is a line or more, so
+			// no more than fit-1 can fit, and the search starts there.
+			n := min(len(issues), fit-1)
+			for ; ; n-- {
+				if lines, err = render(issues[:n]); err != nil {
+					return err
+				}
+				if len(lines) < fit || n == 1 {
+					break
+				}
+			}
+			lines = append(lines, a.view.Styler.Render(display.RoleMeta,
+				fmt.Sprintf("[ %d of %d ] ready issues shown. tess ready -n 0 for all", n, len(issues))))
+		}
+		for _, line := range lines {
 			fmt.Fprintln(a.stdout, line)
 		}
 		return nil

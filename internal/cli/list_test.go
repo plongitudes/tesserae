@@ -433,6 +433,89 @@ func TestAConfigFileThatCannotBeUsedCountsAsAbsent(t *testing.T) {
 	}
 }
 
+// onTTYOfHeight is onTTY on a terminal with the given number of lines.
+func onTTYOfHeight(t *testing.T, lines int, args ...string) result {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	a := &app{stdin: strings.NewReader(""), stdout: &stdout, stderr: &stderr, tty: true, lines: lines}
+	code := a.run(args)
+	return result{code, stdout.String(), stderr.String()}
+}
+
+// On a terminal, ready with no -n lists what fits the screen with the
+// command that asked still on it, and says what it left out (cli.md,
+// "Output"; tess-n1f).
+func TestReadyOnATerminalListsWhatFitsTheScreen(t *testing.T) {
+	inInitialisedRepo(t)
+	for i := range 30 {
+		at(t, i)
+		newID(t, "Issue "+strconv.Itoa(i))
+	}
+	outputLines := func(r result) []string {
+		t.Helper()
+		if r.code != 0 {
+			t.Fatalf("exit %d, stderr %q", r.code, r.stderr)
+		}
+		return strings.Split(strings.TrimRight(r.stdout, "\n"), "\n")
+	}
+	// 24 lines: four are kept for the command and the next prompt, one of
+	// the twenty left is the count.
+	got := outputLines(onTTYOfHeight(t, 24, "ready", "--color=never"))
+	if len(got) != 20 {
+		t.Fatalf("%d lines on a 24-line terminal, want 20:\n%s", len(got), strings.Join(got, "\n"))
+	}
+	if last := got[len(got)-1]; last != "[ 19 of 30 ] ready issues shown. tess ready -n 0 for all" {
+		t.Errorf("the last line: %q", last)
+	}
+	// Everything fits: no count.
+	got = outputLines(onTTYOfHeight(t, 40, "ready", "--color=never"))
+	if len(got) != 30 || strings.Contains(got[len(got)-1], "shown") {
+		t.Errorf("%d lines on a 40-line terminal, want the 30 issues and no count; last: %q", len(got), got[len(got)-1])
+	}
+	// Exactly as many issues as lines to give: all of them, not all but
+	// one and a count.
+	got = outputLines(onTTYOfHeight(t, 34, "ready", "--color=never"))
+	if len(got) != 30 || strings.Contains(got[len(got)-1], "shown") {
+		t.Errorf("%d lines on a 34-line terminal, want the 30 issues and no count", len(got))
+	}
+	// -n is exact and says nothing more.
+	got = outputLines(onTTYOfHeight(t, 24, "ready", "--color=never", "-n", "25"))
+	if len(got) != 25 || strings.Contains(got[len(got)-1], "shown") {
+		t.Errorf("-n 25: %d lines; last: %q", len(got), got[len(got)-1])
+	}
+	// A terminal too short for anything still gets one issue and the count.
+	got = outputLines(onTTYOfHeight(t, 3, "ready", "--color=never"))
+	if len(got) != 2 || !strings.HasPrefix(got[1], "[ 1 of 30 ]") {
+		t.Errorf("a 3-line terminal: %q", got)
+	}
+	// JSON and a pipe have no screen: ten, as before.
+	if got := len(listed(t, "ready")); got != 10 {
+		t.Errorf("ready --json listed %d, want 10", got)
+	}
+	if got := outputLines(tess(t, "ready")); len(got) != 10 {
+		t.Errorf("ready into a pipe printed %d lines, want 10", len(got))
+	}
+}
+
+// Ancestor headers are lines too: the screen is counted in lines, not in
+// results.
+func TestReadyOnATerminalCountsHeadersAsLines(t *testing.T) {
+	inInitialisedRepo(t)
+	at(t, 0)
+	epic := newID(t, "Epic", "-t", "epic")
+	for i := range 10 {
+		at(t, i+1)
+		newID(t, "Child "+strconv.Itoa(i), "--parent", epic)
+	}
+	// Ten lines: six to give, one the count, one the epic's header, so four
+	// of the ten children.
+	r := onTTYOfHeight(t, 10, "ready", "--color=never")
+	got := strings.Split(strings.TrimRight(r.stdout, "\n"), "\n")
+	if len(got) != 6 || got[5] != "[ 4 of 10 ] ready issues shown. tess ready -n 0 for all" {
+		t.Errorf("exit %d, stderr %q, stdout:\n%s", r.code, r.stderr, r.stdout)
+	}
+}
+
 // onTTYOf is onTTY on a terminal of the given width.
 func onTTYOf(t *testing.T, columns int, args ...string) result {
 	t.Helper()

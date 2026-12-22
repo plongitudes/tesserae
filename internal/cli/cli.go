@@ -50,6 +50,8 @@ type app struct {
 	// columns stands in for the terminal's width when it is set; the tests
 	// set it, having no terminal to ask.
 	columns int
+	// lines stands in for the terminal's height the same way.
+	lines int
 
 	stdinRead bool // a text flag has taken stdin
 }

@@ -19,6 +19,9 @@ import (
 // (display.md, "Width").
 const defaultWidth = 80
 
+// defaultHeight is the height of a terminal whose height cannot be read.
+const defaultHeight = 24
+
 // plainView is the renderer before the command line has been read, and for
 // --json: nothing styled, the default symbols.
 func plainView() display.Renderer {
@@ -93,6 +96,23 @@ func (a *app) width() int {
 		}
 	}
 	return defaultWidth
+}
+
+// height is the terminal's height in lines when stdout is one, 24 when that
+// cannot be read, and zero when stdout is not a terminal.
+func (a *app) height() int {
+	if !a.tty {
+		return 0
+	}
+	if a.lines > 0 {
+		return a.lines
+	}
+	if f, ok := a.stdout.(*os.File); ok {
+		if _, h, err := term.GetSize(f.Fd()); err == nil && h > 0 {
+			return h
+		}
+	}
+	return defaultHeight
 }
 
 // shown is an issue as the forms take it. The list forms need only what a
