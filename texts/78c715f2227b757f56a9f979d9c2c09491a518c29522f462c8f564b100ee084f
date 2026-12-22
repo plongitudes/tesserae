@@ -1,0 +1,11 @@
+Observed in daily use (reported 2026-12-21): Claude sessions work on an issue and almost never run tess status ID in-progress first. The in-progress count the session-start hook prints, and anything another session or copy reads, is therefore wrong, and two sessions can take the same issue.
+
+What tells an agent to claim today: step 3 of the skill's work loop (internal/cli/skill.md:15) and one line of the quick reference in the AGENTS.md block. Both are easy to miss: the skill loads only when its description matches, and its loop is written for the agent that picks work from tess ready. The common case is a person naming an issue ('work on tgl') or describing work with no issue; the agent starts on the code and the claim is a step it never reaches. The session-start hook (internal/cli/hook.go:240) prints counts and says nothing about claiming.
+
+Candidates, not yet chosen:
+1. Wording: the session-start hook's facts end with one instruction line (claim before the first edit, name the command); the skill's description and the AGENTS.md block say 'before you change anything for an issue, claim it'; the skill covers the named-issue and no-issue-yet cases, not only tess ready.
+2. A prompt at the moment it matters: tess show ID, the usual first touch, ends with a hint when the issue is ready and the caller is an agent. Conflicts with the standing rule against TTY or agent auto-detection; would need another trigger.
+3. A hook that checks: at Stop or SessionEnd, a note when the session changed files and no issue is in-progress or was closed by it. Adds a mechanism; tess-xho's comment (2026-12-19) records why hooks stay in settings.json.
+4. A claim that is implied: tess comment or tess update --notes by an actor on a ready issue moves it to in-progress. Surprising; changes the contract.
+
+To do first: look at a few real transcripts to see which case dominates (skill never loaded, loaded and step skipped, no issue existed), since the fix differs. Acceptance: in a fresh session told to work on a named issue, the issue is in-progress before the first edit, without the person asking.
