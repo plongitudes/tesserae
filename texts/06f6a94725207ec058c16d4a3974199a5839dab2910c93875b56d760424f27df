@@ -1,0 +1,13 @@
+Due about three weeks after the hint shipped (2026-12-21), once the installed tess prints it. Read the Claude Code transcripts again (~/.claude/projects/*/*.jsonl and subagents/) as tess-jh3's findings comment did.
+
+Baseline, before the hint: of 14 sessions that edited files in a tess repository, 4 claimed before the first edit, 3 after it, 6 never, 1 ran no tess command.
+
+Measure, over sessions that edited files:
+1. The headline: the share that ran tess status ... in-progress before the first Edit or Write. Compare with 4 of 14.
+2. Sessions where the hint appears in a tool result (grep 'hint: claim an issue'): how many claimed in the next tess call or before the first edit. This is the hint's own effect.
+3. The person's two patterns: (a) show, ready or list and then straight away the claim; (b) the claim with no show, ready or list before it.
+4. Sessions that edited and ran no tess command: the hint cannot reach these.
+
+Reading them: (a) is the skill's own loop, read then claim, so it is success and not a wasted call; what tells the hint's part in it is 2 against the baseline. (b) happens mostly when the person names the issue, so it says more about how the work was asked for than about the agent remembering; the skill's one new sentence covers that case. If 1 has not moved, or 4 is large, take up candidate 4 of tess-jh3 (a claim implied by the first comment or note) or the Stop check.
+
+Acceptance: the numbers in a comment on tess-jh3, and tess-jh3 set done or the next candidate filed.
