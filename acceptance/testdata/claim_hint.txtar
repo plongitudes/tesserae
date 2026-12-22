@@ -1,0 +1,59 @@
+# The claim hint (cli.md, "Output"; tess-jh3): in a Claude Code session, the
+# commands an agent reads issues with say on stderr how to claim one.
+
+exec git init -q .
+exec tess init --prefix t
+env TESS_NOW=2026-01-01T00:00:01Z
+capture A -- tess create 'First' --json
+env TESS_NOW=2026-01-01T00:00:02Z
+capture B -- tess create 'Second' --json
+
+# Outside a Claude Code session there is no hint.
+exec tess show $A
+! stderr .
+exec tess ready
+! stderr .
+exec tess list --json
+! stderr .
+
+env CLAUDECODE=1
+env CLAUDE_CODE_SESSION_ID=0123456789abcdef
+
+# show of a ready issue names it; stdout is what it was, JSON included.
+exec tess show $A
+stderr '^hint: claim an issue before you work on it: tess status '$A' in-progress$'
+! stdout hint
+exec tess show $A --json
+stderr '^hint: claim an issue before you work on it: tess status '$A' in-progress$'
+json stdout .id $A
+exec tess show $A $B
+stderr '^hint: claim an issue before you work on it: tess status '$A' '$B' in-progress$'
+
+# ready and list, when a ready issue is among those listed, say ID.
+exec tess ready
+stderr '^hint: claim an issue before you work on it: tess status ID in-progress$'
+exec tess ready --json
+stderr '^hint: claim an issue before you work on it: tess status ID in-progress$'
+exec tess list
+stderr '^hint: claim an issue before you work on it: tess status ID in-progress$'
+
+# One field is a lookup, not the start of work.
+exec tess show $A --field title
+! stderr .
+
+# A claimed issue has no hint, and neither has a list with nothing ready in it.
+exec tess status $A in-progress --json
+! stderr .
+exec tess show $A
+! stderr .
+exec tess show $A $B
+stderr '^hint: claim an issue before you work on it: tess status '$B' in-progress$'
+exec tess list --status in-progress
+! stderr .
+
+# A waiting issue cannot be started, so there is nothing to claim.
+exec tess link $A blocks $B --json
+exec tess show $B
+! stderr .
+exec tess ready
+! stderr .

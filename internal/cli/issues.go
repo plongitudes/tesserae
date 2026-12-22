@@ -215,6 +215,13 @@ or not. F is any key of the issue object, as --json prints it.
 				if one {
 					return a.printFields(issues[0], fields)
 				}
+				var ready []string
+				for _, issue := range issues {
+					if canBeClaimed(issue) {
+						ready = append(ready, issue.ID)
+					}
+				}
+				defer a.claimHint(ready...)
 				// One ID is one issue object; several are an array of them.
 				var result any = issues
 				if len(issues) == 1 {

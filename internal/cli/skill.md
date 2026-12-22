@@ -12,7 +12,7 @@ tess is this repository's issue tracker. The issues are in one database that eve
 
 1. Find work: `tess ready -j` lists the issues that can be started now, most urgent first.
 2. Read it: `tess show ID -j` has the description, acceptance criteria, links and comments.
-3. Claim it: `tess status ID in-progress`.
+3. Claim it before the first change, also when the person named the issue or you just created it: `tess status ID in-progress`.
 4. Do the work, and record what you find as you go:
    - new work: `tess create "Title" -t bug -p 1 -d "What and why"`, then `tess link NEW discovered-from ID`
    - a part of this issue: `tess create "Title" --parent ID`

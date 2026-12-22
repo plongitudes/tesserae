@@ -3,6 +3,8 @@ package cli
 import (
 	"context"
 	"fmt"
+	"os"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -133,6 +135,9 @@ func (a *app) list(ctx context.Context, filter tracker.Filter, l layout, fit int
 		if err != nil {
 			return err
 		}
+		if slices.ContainsFunc(issues, canBeClaimed) {
+			defer a.claimHint("ID")
+		}
 		if a.json {
 			return writeJSON(a.stdout, issues)
 		}
@@ -186,6 +191,29 @@ func (a *app) list(ctx context.Context, filter tracker.Filter, l layout, fit int
 		}
 		return nil
 	})
+}
+
+// claimHint tells an agent how to claim what it has just read: one line on
+// stderr, in a Claude Code session only, after show, ready and list have
+// printed a ready issue (cli.md, "Output"; tess-jh3). ids are what the
+// command line it names takes, or "ID"; none means nothing was ready.
+//
+// The skill's work loop says the same, and agents were seen to pass it by:
+// this is said where they already look, at the moment before work starts.
+// It is stderr so that stdout, JSON included, is what it was, and the test
+// is the one the actor uses (ADR-0019, item 2), not a guess from the
+// terminal.
+func (a *app) claimHint(ids ...string) {
+	if len(ids) == 0 || os.Getenv("CLAUDECODE") != "1" {
+		return
+	}
+	fmt.Fprintln(a.stderr, a.errs.Render(display.RoleFix, "hint:")+" "+a.errWords("claim an issue before you work on it: tess status %s in-progress", strings.Join(ids, " ")))
+}
+
+// canBeClaimed is whether an issue is shown as ready: one that can be
+// started now, so not a waiting one.
+func canBeClaimed(issue tracker.Issue) bool {
+	return display.Status(issue.Status) == display.StatusReady
 }
 
 // noReadyIssues tells a person at a terminal that `ready` found nothing and
